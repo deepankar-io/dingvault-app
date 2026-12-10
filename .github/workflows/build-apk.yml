@@ -1,0 +1,82 @@
+name: Build DingVault APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install Capacitor dependencies
+        run: npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/app @capacitor/browser @capacitor/filesystem @capacitor/share @capacitor/local-notifications
+
+      - name: Copy web assets to www/
+        run: |
+          mkdir -p www
+          cp index.html www/
+          cp manifest.json www/
+          cp icon-*.png www/ 2>/dev/null || true
+
+      - name: Add Android platform and configure deep link
+        run: |
+          rm -rf android
+          npx cap add android
+          python3 -c '
+          import xml.etree.ElementTree as ET, shutil, os
+          sp = "android/app/src/main/res/values/strings.xml"
+          tree = ET.parse(sp)
+          root = tree.getroot()
+          for e in list(root):
+              if e.attrib.get("name") == "custom_url_scheme":
+                  root.remove(e)
+          el = ET.SubElement(root, "string", {"name": "custom_url_scheme"})
+          el.text = "dingvault"
+          tree.write(sp, encoding="utf-8", xml_declaration=True)
+          mp = "android/app/src/main/AndroidManifest.xml"
+          m = open(mp, encoding="utf-8").read()
+          if "android:scheme=\"dingvault\"" not in m:
+              m = m.replace("</activity>", "<intent-filter><action android:name=\"android.intent.action.VIEW\"/><category android:name=\"android.intent.category.DEFAULT\"/><category android:name=\"android.intent.category.BROWSABLE\"/><data android:scheme=\"dingvault\" android:host=\"auth\"/></intent-filter></activity>", 1)
+              open(mp, "w", encoding="utf-8").write(m)
+          shutil.rmtree("android/app/src/main/res/mipmap-anydpi-v26", ignore_errors=True)
+          if os.path.exists("www/icon-512.png"):
+              for d in ["mipmap-mdpi","mipmap-hdpi","mipmap-xhdpi","mipmap-xxhdpi","mipmap-xxxhdpi"]:
+                  td = f"android/app/src/main/res/{d}"
+                  if os.path.isdir(td):
+                      shutil.copy("www/icon-512.png", f"{td}/ic_launcher.png")
+                      shutil.copy("www/icon-512.png", f"{td}/ic_launcher_round.png")
+              for root_dir, _, files in os.walk("android/app/src/main/res"):
+                  if "splash.png" in files:
+                      shutil.copy("www/icon-512.png", os.path.join(root_dir, "splash.png"))
+          if "android.permission.POST_NOTIFICATIONS" not in m:
+              m = m.replace("<application", "<uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\"/>\n    <application", 1)
+              open(mp, "w", encoding="utf-8").write(m)
+          '
+          npx cap sync android
+
+      - name: Build Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DingVault-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk

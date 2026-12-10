@@ -1,0 +1,6 @@
+﻿{
+  "appId": "com.dingvault.app",
+  "appName": "DingVault",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}
