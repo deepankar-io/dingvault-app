@@ -3,7 +3,7 @@
 An offline-first Android **Anime, Manga, Manhwa & Manhua** tracker and personalized Taste Finder powered by the AniList GraphQL API. Built as a fast, native-feeling client with bundled offline assets rather than a slow browser wrapper.
 
 ## Download & Install (Android Testers)
-- **Direct APK Download:** Go to **[Releases](https://github.com)** and download the `.apk` directly (no `.zip` extraction required).
+- **Direct APK Download:** Go to **[Releases](https://github.com/deepankar-io/dingvault-app/releases/tag/v0.9.0-pre)** and download the `.apk` directly (no `.zip` extraction required).
 - **Install Note:** Allow *"Install from unknown sources"* when prompted by Android. Use **Guest Mode** immediately without logging in, or connect your **AniList account** for two-way sync.
 
 ## What Already Works (`v0.9-pre`)
@@ -24,3 +24,4 @@ An offline-first Android **Anime, Manga, Manhwa & Manhua** tracker and personali
 - **Frontend:** HTML5, Tailwind CSS (bundled offline), Modular ES6 JavaScript (`js/`)
 - **Mobile Runtime:** Capacitor (Android)
 - **API:** AniList GraphQL API v2
+
