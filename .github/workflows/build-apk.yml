@@ -29,9 +29,9 @@ jobs:
       - name: Copy web assets to www/
         run: |
           mkdir -p www
-          cp index.html www/
-          cp manifest.json www/
+          cp index.html styles.css manifest.json www/
           cp icon-*.png www/ 2>/dev/null || true
+          cp -r js fonts vendor www/ 2>/dev/null || true
 
       - name: Add Android platform and configure deep link
         run: |
