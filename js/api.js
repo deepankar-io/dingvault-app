@@ -182,9 +182,8 @@
                 if (token) {
                     // Clean URL immediately
                     history.replaceState(null, '', window.location.pathname + window.location.search);
-                    // Validate token via Viewer query and sync
-                    document.getElementById('anilist-token-input').value = token;
-                    loginWithAniListToken();
+                    // Validate token directly via Viewer query and sync
+                    loginWithAniListToken(token);
                 }
             }
         }
@@ -260,7 +259,7 @@
             } else {
                 window.open(siteUrl, '_blank', 'noopener,noreferrer');
             }
-            showSnackbar('Sign out on anilist.co, then return and tap Login with AniList', false, 'OAUTH');
+            showSnackbar('Tap the blue ☰ menu (bottom-right) → Logout on anilist.co, then return here', false, 'OAUTH');
         }
 
         function startOAuthLogin() {

@@ -1,18 +1,17 @@
         // ==========================================
         // ANILIST ACCOUNT LOGIN & TWO-WAY SYNC
         // ==========================================
-        async function loginWithAniListToken() {
+        async function loginWithAniListToken(directToken) {
             const tokenInput = document.getElementById('anilist-token-input');
-            const token = tokenInput.value.trim();
+            const token = (directToken || tokenInput?.value || '').trim();
             const btn = document.getElementById('login-submit-btn');
 
             if (!token) {
-                showSnackbar('Please paste your AniList Access Token', true);
+                showSnackbar('Missing AniList Access Token', true);
                 return;
             }
 
-            btn.disabled = true;
-            btn.textContent = 'Verifying Account...';
+            if (btn) { btn.disabled = true; btn.textContent = 'Verifying Account...'; }
             const prevProfile = localStorage.getItem('dingvault_active_profile') || 'guest';
 
             try {
@@ -61,8 +60,7 @@
                 if (typeof refreshActiveTabUI === 'function') refreshActiveTabUI();
                 showSnackbar(`Login failed: ${err.message}`, true);
             } finally {
-                btn.disabled = false;
-                btn.textContent = 'Login & Sync My AniList';
+                if (btn) { btn.disabled = false; btn.textContent = 'Login & Sync My AniList'; }
             }
         }
 
