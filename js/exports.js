@@ -7,7 +7,6 @@
         let _customExportMap = {};
 
         function openCustomExportPage() {
-            if (!state.auth?.token) { showSnackbar('Log in with AniList to sync and export your library', true); return; }
             const page = document.getElementById('custom-export-page');
             if (!page) return;
             page.classList.remove('hidden');
@@ -172,7 +171,6 @@
         }
 
         async function exportListJSON() {
-            if (!state.auth?.token) { showSnackbar('Log in with AniList to sync and export your library', true); return; }
             const myListOnly = {};
             Object.entries(state.userList || {}).forEach(([id, entry]) => {
                 if (entry && entry.status && entry.status !== 'NONE') {
@@ -196,7 +194,6 @@
         }
 
         async function exportTasteSeedsJSON() {
-            if (!state.auth?.token) { showSnackbar('Log in with AniList to sync and export your library', true); return; }
             const seeds = Array.isArray(state.tasteSeeds) ? state.tasteSeeds : [];
             if (seeds.length === 0) {
                 showSnackbar('No Taste Seeds added yet', true);
@@ -213,51 +210,48 @@
             await downloadFile(payload, filename, 'application/json');
         }
 
+        async function resolveMalIdsOnAniList(malIds, mediaType) {
+            const resolved = {};
+            const unique = Array.from(new Set(malIds.filter(n => n > 0)));
+            for (let i = 0; i < unique.length; i += 50) {
+                const batch = unique.slice(i, i + 50);
+                try {
+                    const q = "query ($ids: [Int], $type: MediaType) { Page(perPage: 50) { media(idMal_in: $ids, type: $type) { " + MEDIA_FIELDS_FRAGMENT + " } } }";
+                    const data = await aniListGraphQL(q, { ids: batch, type: mediaType }, false);
+                    (data?.Page?.media || []).forEach(m => { if (m?.idMal) resolved[Number(m.idMal)] = m; });
+                } catch (e) {}
+            }
+            return resolved;
+        }
+
         async function exportListXML() {
-            if (!state.auth?.token) { showSnackbar('Log in with AniList to sync and export your library', true); return; }
             const isManga = typeof getMediaDomain === 'function' && getMediaDomain() === 'MANGA';
-            const entries = Object.values(state.userList).filter(e => e && e.status && e.status !== 'NONE');
+            const allEntries = Object.values(state.userList).filter(e => e && e.status && e.status !== 'NONE');
+            const entries = allEntries.filter(e => Number(e.anime?.idMal) > 0);
+            const skipped = allEntries.length - entries.length;
+            if (!entries.length) { showSnackbar('No titles with a MAL ID to export', true); return; }
             const statusMap = isManga
                 ? { WATCHING: 'Reading', COMPLETED: 'Completed', PLANNING: 'Plan to Read', PAUSED: 'On-Hold', DROPPED: 'Dropped' }
                 : { WATCHING: 'Watching', COMPLETED: 'Completed', PLANNING: 'Plan to Watch', PAUSED: 'On-Hold', DROPPED: 'Dropped' };
             const xmlItems = entries.map(e => {
-                const malOrId = e.anime.idMal || e.anime.id;
+                const malId = Number(e.anime.idMal);
                 const title = e.anime.title.english || e.anime.title.romaji;
                 if (isManga) {
-                    return `
-    <manga>
-        <manga_mangadb_id>${malOrId}</manga_mangadb_id>
-        <manga_anilist_id>${e.anime.id}</manga_anilist_id>
-        <manga_title><![CDATA[${title}]]></manga_title>
-        <manga_chapters>${e.anime.chapters || 0}</manga_chapters>
-        <my_read_chapters>${e.progress || 0}</my_read_chapters>
-        <my_score>${Math.round(e.score || 0)}</my_score>
-        <my_status>${statusMap[e.status] || 'Plan to Read'}</my_status>
-        <update_on_import>1</update_on_import>
-    </manga>`;
+                    return `\n    <manga>\n        <manga_mangadb_id>${malId}</manga_mangadb_id>\n        <manga_anilist_id>${e.anime.id}</manga_anilist_id>\n        <manga_title><![CDATA[${title}]]></manga_title>\n        <manga_chapters>${e.anime.chapters || 0}</manga_chapters>\n        <my_read_chapters>${e.progress || 0}</my_read_chapters>\n        <my_score>${Math.round(e.score || 0)}</my_score>\n        <my_status>${statusMap[e.status] || 'Plan to Read'}</my_status>\n        <update_on_import>1</update_on_import>\n    </manga>`;
                 }
-                return `
-    <anime>
-        <series_animedb_id>${malOrId}</series_animedb_id>
-        <series_anilist_id>${e.anime.id}</series_anilist_id>
-        <series_title><![CDATA[${title}]]></series_title>
-        <series_episodes>${e.anime.episodes || 0}</series_episodes>
-        <my_watched_episodes>${e.progress || 0}</my_watched_episodes>
-        <my_score>${Math.round(e.score || 0)}</my_score>
-        <my_status>${statusMap[e.status] || 'Plan to Watch'}</my_status>
-        <update_on_import>1</update_on_import>
-    </anime>`;
+                return `\n    <anime>\n        <series_animedb_id>${malId}</series_animedb_id>\n        <series_anilist_id>${e.anime.id}</series_anilist_id>\n        <series_title><![CDATA[${title}]]></series_title>\n        <series_episodes>${e.anime.episodes || 0}</series_episodes>\n        <my_watched_episodes>${e.progress || 0}</my_watched_episodes>\n        <my_score>${Math.round(e.score || 0)}</my_score>\n        <my_status>${statusMap[e.status] || 'Plan to Watch'}</my_status>\n        <update_on_import>1</update_on_import>\n    </anime>`;
             }).join('');
 
             const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<myanimelist>\n    <myinfo><user_export_type>${isManga ? 2 : 1}</user_export_type></myinfo>${xmlItems}\n</myanimelist>`;
             await downloadFile(xml, `dingvault-${isManga ? 'manga' : 'anime'}-${new Date().toISOString().slice(0, 10)}.xml`, 'application/xml');
+            if (skipped > 0) showSnackbar(`Exported ${entries.length} titles (${skipped} skipped — no MAL ID)`);
         }
 
         function importListBackup(event) {
             const file = event.target.files[0];
             if (!file) return;
             const reader = new FileReader();
-            reader.onload = (e) => {
+            reader.onload = async (e) => {
                 const raw = (e.target.result || '').trim();
                 try {
                     if (raw.startsWith('<')) {
@@ -272,15 +266,26 @@
                             'Dropped': 'DROPPED'
                         };
                         const byMal = {};
-                        Object.values(state.userList || {}).forEach(it => { if (it?.anime?.idMal) byMal[Number(it.anime.idMal)] = it.anime.id; });
-                        let imported = 0;
+                        Object.values(state.userList || {}).forEach(it => { if (it?.anime?.idMal) byMal[Number(it.anime.idMal)] = it.anime; });
+                        const needAnimeMal = [], needMangaMal = [];
+                        nodes.forEach(n => {
+                            const isM = n.tagName.toLowerCase() === 'manga';
+                            const alId = Number(n.querySelector(isM ? 'manga_anilist_id' : 'series_anilist_id')?.textContent || 0);
+                            const malId = Number(n.querySelector(isM ? 'manga_mangadb_id' : 'series_animedb_id')?.textContent || 0);
+                            if (!alId && malId && !byMal[malId]) (isM ? needMangaMal : needAnimeMal).push(malId);
+                        });
+                        if (needAnimeMal.length) Object.assign(byMal, await resolveMalIdsOnAniList(needAnimeMal, 'ANIME'));
+                        if (needMangaMal.length) Object.assign(byMal, await resolveMalIdsOnAniList(needMangaMal, 'MANGA'));
+
+                        let imported = 0, skipped = 0;
                         nodes.forEach(node => {
                             const isMangaNode = node.tagName.toLowerCase() === 'manga';
                             const alId = Number(node.querySelector(isMangaNode ? 'manga_anilist_id' : 'series_anilist_id')?.textContent || 0);
                             const malId = Number(node.querySelector(isMangaNode ? 'manga_mangadb_id' : 'series_animedb_id')?.textContent || 0);
-                            const id = alId || byMal[malId] || malId;
+                            const resolvedMedia = byMal[malId] || null;
+                            const id = alId || resolvedMedia?.id || 0;
+                            if (!id) { skipped++; return; }
                             const title = node.querySelector(isMangaNode ? 'manga_title' : 'series_title')?.textContent?.trim() || 'Unknown';
-                            if (!id) return;
                             const rawStatus = node.querySelector('my_status')?.textContent?.trim() || 'Plan to Watch';
                             const mapped = statusMap[rawStatus] || 'PLANNING';
                             const progress = Number(node.querySelector(isMangaNode ? 'my_read_chapters' : 'my_watched_episodes')?.textContent || 0);
@@ -292,15 +297,10 @@
                                 status: mapped,
                                 progress,
                                 score,
-                                anime: existing.anime || {
-                                    id,
-                                    idMal: malId || null,
-                                    title: { english: title, romaji: title },
-                                    episodes: isMangaNode ? null : totalUnits,
-                                    chapters: isMangaNode ? totalUnits : null,
-                                    format: isMangaNode ? 'MANGA' : 'TV',
-                                    genres: [],
-                                    coverImage: { large: '', extraLarge: '' }
+                                anime: existing.anime || resolvedMedia || {
+                                    id, idMal: malId || null, title: { english: title, romaji: title },
+                                    episodes: isMangaNode ? null : totalUnits, chapters: isMangaNode ? totalUnits : null,
+                                    format: isMangaNode ? 'MANGA' : 'TV', genres: [], coverImage: { large: '', extraLarge: '' }
                                 },
                                 updatedAt: Date.now()
                             };
@@ -308,7 +308,7 @@
                         });
                         saveLocalState();
                         refreshActiveTabUI();
-                        showSnackbar(`Imported ${imported} titles from XML`, false, 'RESTORED');
+                        showSnackbar(`Imported ${imported} titles from XML${skipped ? ` (${skipped} unresolved skipped)` : ''}`, false, 'RESTORED');
                     } else {
                         const parsed = JSON.parse(raw);
                         if (parsed.userList) state.userList = { ...state.userList, ...parsed.userList };

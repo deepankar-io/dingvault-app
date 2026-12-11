@@ -1,7 +1,9 @@
         // ==========================================
         // ANILIST ACCOUNT LOGIN & TWO-WAY SYNC
         // ==========================================
+        let _loginInFlight = false;
         async function loginWithAniListToken(directToken) {
+            if (_loginInFlight) return;
             const tokenInput = document.getElementById('anilist-token-input');
             const token = (directToken || tokenInput?.value || '').trim();
             const btn = document.getElementById('login-submit-btn');
@@ -11,6 +13,7 @@
                 return;
             }
 
+            _loginInFlight = true;
             if (btn) { btn.disabled = true; btn.textContent = 'Verifying Account...'; }
             const prevProfile = localStorage.getItem('dingvault_active_profile') || 'guest';
 
@@ -39,10 +42,16 @@
                 const pid = `user_${data.Viewer.id}`;
                 if (!reg.some(p => p.id === pid)) { reg.push({ id: pid, name: data.Viewer.name, type: 'anilist' }); saveProfileRegistry(reg); }
                 localStorage.setItem('dingvault_active_profile', pid);
+                localStorage.setItem(`dingvault_p_${pid}_auth`, JSON.stringify(state.auth));
+                loadDomainListsFromStorage(getMediaDomain());
+                try {
+                    const qRaw = localStorage.getItem(getScopedQueueKey());
+                    state.syncQueue = qRaw ? JSON.parse(qRaw) : [];
+                } catch (e) { state.syncQueue = []; }
                 saveLocalState();
                 updateAccountUI();
-                // Flush any pending local mutations after login
-                flushSyncQueue();
+                if (typeof renderProfileManagerUI === 'function') renderProfileManagerUI();
+                await flushSyncQueue();
                 showSnackbar(`Welcome, ${data.Viewer.name}! Syncing list...`, false, 'SYNCED');
 
                 // Pull user's full AniList anime list immediately
@@ -60,6 +69,7 @@
                 if (typeof refreshActiveTabUI === 'function') refreshActiveTabUI();
                 showSnackbar(`Login failed: ${err.message}`, true);
             } finally {
+                _loginInFlight = false;
                 if (btn) { btn.disabled = false; btn.textContent = 'Login & Sync My AniList'; }
             }
         }
@@ -125,6 +135,7 @@
                 const prevOther = JSON.parse(localStorage.getItem(otherKey) || '{}');
                 localStorage.setItem(otherKey, JSON.stringify(applyConflict(otherRes.map, prevOther)));
                 saveLocalState();
+                if (typeof scheduleCachedAiringNotifications === 'function') scheduleCachedAiringNotifications(false);
                 refreshActiveTabUI();
                 showSnackbar(`Synced ${activeRes.count + otherRes.count} titles (Anime & Manga)`, false, 'ANILIST');
             } catch (err) {
@@ -207,30 +218,12 @@
         }
 
         function logoutAniListAccount() {
-            if (state.syncQueue && state.syncQueue.length > 0) {
-                if (!confirm(`⚠️ You have ${state.syncQueue.length} unsynced offline edit(s) waiting to sync to AniList.\n\nLogging out now will discard those pending edits. Log out anyway?`)) return;
+            if (typeof switchProfile === 'function') {
+                switchProfile('guest');
+                showSnackbar('Switched to Guest Mode (saved account kept for 1-tap switch)');
+                return true;
             }
-            const prevUid = state.auth?.viewer?.id;
-            if (prevUid) {
-                localStorage.removeItem(`dingvault_p_user_${prevUid}_animelist`);
-                localStorage.removeItem(`dingvault_p_user_${prevUid}_animeseeds`);
-                localStorage.removeItem(`dingvault_p_user_${prevUid}_mangalist`);
-                localStorage.removeItem(`dingvault_p_user_${prevUid}_mangaseeds`);
-                localStorage.removeItem(`dingvault_p_user_${prevUid}_syncqueue`);
-                saveProfileRegistry(getProfileRegistry().filter(p => p.id !== `user_${prevUid}`));
-            }
-            state.auth = null;
-            localStorage.removeItem(STORAGE_AUTH_KEY);
-            localStorage.setItem('dingvault_active_profile', 'guest');
-            const tokenInput = document.getElementById('anilist-token-input');
-            if (tokenInput) tokenInput.value = '';
-            loadDomainListsFromStorage(getMediaDomain());
-            updateAccountUI();
-            updateMyListBadges();
-            if (typeof renderTasteSeedsStrip === 'function') renderTasteSeedsStrip();
-            if (typeof renderProfileManagerUI === 'function') renderProfileManagerUI();
-            if (typeof refreshActiveTabUI === 'function') refreshActiveTabUI();
-            showSnackbar('Logged out - switched safely to Guest Mode');
+            return false;
         }
 
         function updateAccountUI() {
@@ -283,6 +276,15 @@
                         authSyncStatus.textContent = 'SYNCED';
                         authSyncStatus.className = 'px-2 py-0.5 rounded-md bg-droid-green/15 text-droid-green text-[10px] font-extrabold';
                     }
+                }
+            } else if (state.auth?.expired && state.auth?.viewer) {
+                loggedInCard.classList.add('hidden');
+                loginCard.classList.remove('hidden');
+                headerDot.className = 'w-2 h-2 rounded-full bg-droid-rose animate-pulse';
+                headerLabel.textContent = state.auth.viewer.name;
+                if (headerSyncBadge) {
+                    headerSyncBadge.textContent = 'RE-LOGIN NEEDED';
+                    headerSyncBadge.className = 'text-[10px] uppercase tracking-wider font-extrabold text-droid-rose shrink-0';
                 }
             } else {
                 loggedInCard.classList.add('hidden');
@@ -370,26 +372,25 @@
 
         async function pushFavoriteToAniList(mediaId, desiredFav) {
             if (!state.auth?.token) return false;
-            const fmt = state.userList[mediaId]?.anime?.format || state.sheetAnime?.format || '';
+            const id = Number(mediaId);
+            const fmt = state.userList[id]?.anime?.format || state.sheetAnime?.format || '';
             const isManga = getMediaDomain() === 'MANGA' || ['MANGA', 'NOVEL', 'ONE_SHOT'].includes(fmt);
-            const mutation = isManga
-                ? { query: `mutation ($mangaId: Int) { ToggleFavourite(mangaId: $mangaId) { manga { nodes { id } } } }`, variables: { mangaId: Number(mediaId) } }
-                : { query: `mutation ($animeId: Int) { ToggleFavourite(animeId: $animeId) { anime { nodes { id } } } }`, variables: { animeId: Number(mediaId) } };
+            const targetFav = typeof desiredFav === 'boolean' ? desiredFav : Boolean(state.userList[id]?.favorite);
 
             try {
-                const data = await aniListGraphQL(mutation.query, mutation.variables, true);
-                if (typeof desiredFav === 'boolean') {
-                    const nodes = data?.ToggleFavourite?.manga?.nodes || data?.ToggleFavourite?.anime?.nodes || [];
-                    const nowFav = nodes.some(n => Number(n.id) === Number(mediaId));
-                    if (nowFav !== desiredFav) {
-                        await aniListGraphQL(mutation.query, mutation.variables, true);
-                    }
-                }
+                const checkData = await aniListGraphQL("query ($id: Int) { Media(id: $id) { isFavourite } }", { id }, true);
+                const isCurrentlyFav = Boolean(checkData?.Media?.isFavourite);
+                if (isCurrentlyFav === targetFav) return true;
+
+                const mutation = isManga
+                    ? { query: "mutation ($mangaId: Int) { ToggleFavourite(mangaId: $mangaId) { manga { nodes { id } } } }", variables: { mangaId: id } }
+                    : { query: "mutation ($animeId: Int) { ToggleFavourite(animeId: $animeId) { anime { nodes { id } } } }", variables: { animeId: id } };
+                await aniListGraphQL(mutation.query, mutation.variables, true);
                 return true;
             } catch (err) {
                 console.warn('Favorite sync error:', err);
-                queueMutation(mutation);
-                showSnackbar(`Favorite saved locally (queued for sync)`, false, 'OFFLINE');
+                queueMutation({ kind: 'FAV', mediaId: id, desiredFav: targetFav });
+                showSnackbar('Favorite saved locally (queued for sync)', false, 'OFFLINE');
                 updateAccountUI();
                 return false;
             }

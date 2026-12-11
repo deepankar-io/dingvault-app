@@ -208,8 +208,8 @@
                 <div class="min-w-0"><div class="text-sm font-bold text-white">Tracking & Alerts</div><div class="text-[11px] text-droid-muted truncate">Airing alerts, stats & Manga mode</div></div>
                 <span class="text-droid-muted font-bold shrink-0">›</span>
             </button>
-            <button onclick="openSettingsSubLayer('backup', 'Backup & Custom Export')" class="w-full bg-droid-bg border border-droid-border rounded-2xl p-4 flex items-center justify-between gap-3 text-left tap-scale">
-                <div class="min-w-0"><div class="text-sm font-bold text-white">Backup & Custom Export</div><div class="text-[11px] text-droid-muted truncate">Export My List, Seeds, XML & Custom Builder</div></div>
+            <button onclick="openSettingsSubLayer('backup', 'Export & Restore')" class="w-full bg-droid-bg border border-droid-border rounded-2xl p-4 flex items-center justify-between gap-3 text-left tap-scale">
+                <div class="min-w-0"><div class="text-sm font-bold text-white">Export & Restore</div><div class="text-[11px] text-droid-muted truncate">Export My List, Seeds, XML & Custom Builder</div></div>
                 <span class="text-droid-muted font-bold shrink-0">›</span>
             </button>
             <button onclick="openSettingsSubLayer('logs', 'Activity & Diagnostics')" class="w-full bg-droid-bg border border-droid-border rounded-2xl p-4 flex items-center justify-between gap-3 text-left tap-scale">
@@ -694,7 +694,6 @@
                             </div>
                             <h2 id="auth-username" class="font-display font-extrabold text-base text-white truncate mt-1">AniList User</h2>
                             <p id="auth-stats-line" class="text-[11px] text-droid-muted">0 Anime • 0 Episodes</p>
-                            <button type="button" onclick="logoutAniListAccount(); switchAniListBrowserAccount();" class="mt-1 text-[10px] font-bold text-droid-cyan underline">Not you? Switch AniList account</button>
                         </div>
                 </div>
 
@@ -725,11 +724,8 @@
                         <span>Login with AniList</span>
                     </button>
 
-                    <div class="p-3 rounded-2xl bg-droid-rose/10 border border-droid-rose/35 space-y-2">
-                        <p class="text-[11px] text-droid-rose font-semibold leading-snug">⚠️ To switch accounts: open anilist.co below, log out of your current account, close the tab, and tap Login with AniList.</p>
-                        <button type="button" onclick="switchAniListBrowserAccount()" class="w-full py-2 rounded-xl bg-droid-rose/20 border border-droid-rose/40 text-droid-rose text-[11px] font-extrabold tap-scale">
-                            Open anilist.co to Sign Out →
-                        </button>
+                    <div class="text-center pt-0.5">
+                        <button type="button" onclick="switchAniListBrowserAccount()" class="text-[11px] text-droid-muted hover:text-droid-cyan underline">Wrong account? Sign out on anilist.co first.</button>
                     </div>
                 </div>
 
@@ -741,7 +737,7 @@
                         <h3 class="font-display font-bold text-sm text-white">Export & Restore</h3>
                         <p class="text-[11px] text-droid-muted mt-0.5">Export My List, Taste Seeds, XML or open Custom Builder</p>
                     </div>
-                    <button onclick="openAppSettingsSheet(); openSettingsSubLayer('backup', 'Backup & Custom Export');" class="h-10 px-3.5 rounded-xl bg-droid-cyan/15 border border-droid-cyan/30 text-droid-cyan text-xs font-extrabold shrink-0 tap-scale">Open ›</button>
+                    <button onclick="openAppSettingsSheet(); openSettingsSubLayer('backup', 'Export & Restore');" class="h-10 px-3.5 rounded-xl bg-droid-cyan/15 border border-droid-cyan/30 text-droid-cyan text-xs font-extrabold shrink-0 tap-scale">Open ›</button>
                 </div>
 
             </section>

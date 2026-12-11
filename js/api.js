@@ -35,6 +35,15 @@
                     continue;
                 }
                 try {
+                    if (mutation.kind === 'FAV') {
+                        const okFav = await pushFavoriteToAniList(mutation.mediaId, mutation.desiredFav);
+                        if (!okFav) throw new Error('Favorite sync retry failed');
+                        state.syncQueue.shift();
+                        saveLocalState();
+                        updateAccountUI();
+                        if (state.syncQueue.length > 0) await new Promise(r => setTimeout(r, 900));
+                        continue;
+                    }
                     const data = await aniListGraphQL(mutation.query, mutation.variables, true);
                     // Save returned entryId back to local list on SaveMediaListEntry success
                     if (data?.SaveMediaListEntry?.id && mutation.variables?.mediaId) {
@@ -62,7 +71,7 @@
                     }
 
                     if (is401) {
-                        if (state.auth) { state.auth.token = null; state.auth.expired = true; }
+                        if (state.auth) { state.auth.token = null; state.auth.expired = true; if (state.auth.viewer?.id) localStorage.setItem(`dingvault_p_user_${state.auth.viewer.id}_auth`, JSON.stringify(state.auth)); }
                         saveLocalState();
                         showSnackbar('Session expired — Needs Re-Login in Account tab', true, 'EXPIRED');
                         updateAccountUI();
@@ -315,9 +324,9 @@
                 // Handle 401/429 before parsing JSON (which may fail on error responses)
                 if (res.status === 401) {
                     const hadToken = Boolean(state.auth?.token);
-                    state.auth = null;
+                    if (state.auth) { state.auth.token = null; state.auth.expired = true; if (state.auth.viewer?.id) localStorage.setItem(`dingvault_p_user_${state.auth.viewer.id}_auth`, JSON.stringify(state.auth)); }
                     saveLocalState();
-                    if (hadToken) showSnackbar('Token expired — please re-login in Account tab', true, 'EXPIRED');
+                    if (hadToken) showSnackbar('Session expired — Re-login needed in Account tab', true, 'EXPIRED');
                     updateAccountUI();
                     throw new Error('HTTP 401: Unauthorized (token expired)');
                 }

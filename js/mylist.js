@@ -359,7 +359,8 @@
             document.getElementById('sheet-format').textContent = anime.format || 'TV';
             document.getElementById('sheet-status').textContent = (anime.status || 'UNKNOWN').replace(/_/g, ' ');
             document.getElementById('sheet-score').textContent = anime.averageScore ? `★ ${anime.averageScore}%` : '★ N/A';
-            document.getElementById('sheet-eps-text').textContent = anime.episodes ? `${anime.episodes} Episodes` : 'Ongoing';
+            const isMDet = getMediaDomain() === 'MANGA' || ['MANGA', 'NOVEL', 'ONE_SHOT'].includes(anime.format);
+            document.getElementById('sheet-eps-text').textContent = isMDet ? (anime.chapters ? `${anime.chapters} Chapters` : 'Ongoing') : (anime.episodes ? `${anime.episodes} Episodes` : 'Ongoing');
 
             const syncTag = document.getElementById('sheet-sync-tag');
             syncTag.textContent = state.auth?.token ? 'Syncs to AniList' : 'Local Only';

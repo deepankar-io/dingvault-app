@@ -12,7 +12,7 @@
         }
         function getProfileRegistry() {
             try {
-                const raw = JSON.parse(localStorage.getItem('dingvault_profiles') || '[]').filter(p => p.id === 'guest' || p.id.startsWith('user_'));
+                const raw = JSON.parse(localStorage.getItem('dingvault_profiles') || '[]').filter(p => p?.id === 'guest' || p?.id?.startsWith('user_'));
                 if (!raw.some(p => p.id === 'guest')) raw.unshift({ id: 'guest', name: 'Guest Mode', type: 'local' });
                 return raw;
             } catch (e) { return [{ id: 'guest', name: 'Guest Mode', type: 'local' }]; }
@@ -36,16 +36,30 @@
             return { list: `dingvault_p_${pid}_mangalist`, seeds: `dingvault_p_${pid}_mangaseeds` };
         }
         function switchProfile(targetId) {
-            persistActiveDomainLists();
+            saveLocalState();
             localStorage.setItem('dingvault_active_profile', targetId);
-            if (!targetId.startsWith('user_') && state.auth) { state.auth = null; localStorage.removeItem(STORAGE_AUTH_KEY); }
+            if (targetId.startsWith('user_')) {
+                try {
+                    const savedAuth = JSON.parse(localStorage.getItem(`dingvault_p_${targetId}_auth`) || 'null');
+                    state.auth = savedAuth;
+                } catch (e) { state.auth = null; }
+            } else {
+                state.auth = null;
+            }
             loadDomainListsFromStorage(getMediaDomain());
+            try {
+                const qRaw = localStorage.getItem(getScopedQueueKey());
+                state.syncQueue = qRaw ? JSON.parse(qRaw) : [];
+            } catch (e) { state.syncQueue = []; }
+            saveLocalState();
             syncMediaDomainUI();
             if (typeof renderTasteSeedsStrip === 'function') renderTasteSeedsStrip();
             if (typeof updateMyListBadges === 'function') updateMyListBadges();
             if (typeof updateAccountUI === 'function') updateAccountUI();
             if (typeof renderProfileManagerUI === 'function') renderProfileManagerUI();
+            if (typeof scheduleCachedAiringNotifications === 'function') scheduleCachedAiringNotifications(false);
             refreshCurrentDomainViews();
+            if (state.auth?.token && state.syncQueue.length > 0 && typeof flushSyncQueue === 'function') flushSyncQueue();
             const p = getProfileRegistry().find(x => x.id === targetId);
             showSnackbar(`Switched to ${p ? p.name : 'Profile'}`);
         }
@@ -55,20 +69,47 @@
             showSnackbar(rule === 'LOCAL' ? 'Conflict rule: Local Device wins' : 'Conflict rule: AniList Cloud wins');
         }
         async function mergeGuestScratchpadToAniList() {
-            if (!state.auth?.token || !state.auth?.viewer?.id) { showSnackbar('Log in with AniList first', true); return; }
+            const uid = state.auth?.viewer?.id;
+            if (!state.auth?.token || !uid) { showSnackbar('Log in with AniList first', true); return; }
             const gAnime = JSON.parse(localStorage.getItem('dingvault_p_guest_animelist') || '{}');
             const gManga = JSON.parse(localStorage.getItem('dingvault_p_guest_mangalist') || '{}');
-            const allGuest = { ...gAnime, ...gManga };
-            const entries = Object.values(allGuest).filter(e => e && e.status && e.status !== 'NONE');
-            if (!entries.length) { showSnackbar('Guest scratchpad is empty'); return; }
-            if (!confirm(`Merge ${entries.length} Guest scratchpad title(s) into your AniList account?`)) return;
-            for (const e of entries) {
-                state.userList[e.anime.id] = { ...e, updatedAt: Date.now() };
+            const activeDom = getMediaDomain();
+            const uAnimeKey = `dingvault_p_user_${uid}_animelist`;
+            const uMangaKey = `dingvault_p_user_${uid}_mangalist`;
+            const uAnime = activeDom === 'ANIME' ? { ...state.userList } : JSON.parse(localStorage.getItem(uAnimeKey) || '{}');
+            const uManga = activeDom === 'MANGA' ? { ...state.userList } : JSON.parse(localStorage.getItem(uMangaKey) || '{}');
+
+            const newAnime = Object.values(gAnime).filter(e => e && e.status && e.status !== 'NONE' && (!uAnime[e.anime.id] || uAnime[e.anime.id].status === 'NONE'));
+            const newManga = Object.values(gManga).filter(e => e && e.status && e.status !== 'NONE' && (!uManga[e.anime.id] || uManga[e.anime.id].status === 'NONE'));
+            const totalNew = newAnime.length + newManga.length;
+            const totalGuest = Object.values(gAnime).filter(e => e?.status && e.status !== 'NONE').length + Object.values(gManga).filter(e => e?.status && e.status !== 'NONE').length;
+
+            if (!totalGuest) { showSnackbar('Guest scratchpad is empty'); return; }
+            if (!totalNew) { showSnackbar('All Guest scratchpad titles are already on your AniList!'); return; }
+            if (!confirm(`Add ${totalNew} new Guest title(s) (${newAnime.length} Anime, ${newManga.length} Manga) to your AniList? (${totalGuest - totalNew} already on AniList will be skipped)`)) return;
+
+            for (const e of newAnime) {
+                uAnime[e.anime.id] = { ...e, updatedAt: Date.now() };
+                if (activeDom === 'ANIME') state.userList[e.anime.id] = uAnime[e.anime.id];
                 if (typeof pushEntryToAniList === 'function') await pushEntryToAniList(e.anime.id);
+                await new Promise(r => setTimeout(r, 700));
             }
+            localStorage.setItem(uAnimeKey, JSON.stringify(uAnime));
+
+            const prevListSnapshot = state.userList;
+            for (const e of newManga) {
+                uManga[e.anime.id] = { ...e, updatedAt: Date.now() };
+                if (activeDom === 'MANGA') state.userList[e.anime.id] = uManga[e.anime.id];
+                else state.userList = uManga;
+                if (typeof pushEntryToAniList === 'function') await pushEntryToAniList(e.anime.id);
+                await new Promise(r => setTimeout(r, 700));
+            }
+            if (activeDom !== 'MANGA') state.userList = prevListSnapshot;
+            localStorage.setItem(uMangaKey, JSON.stringify(uManga));
+
             saveLocalState();
             if (typeof refreshActiveTabUI === 'function') refreshActiveTabUI();
-            showSnackbar(`Merged ${entries.length} title(s) into AniList`, false, 'SYNCED');
+            showSnackbar(`Added ${totalNew} new title(s) to AniList (${totalGuest - totalNew} skipped)`, false, 'SYNCED');
         }
         function renderProfileManagerUI() {
             const pid = getActiveProfileId();
@@ -85,11 +126,11 @@
             if (listEl) {
                 listEl.innerHTML = reg.map(p => {
                     const isAct = p.id === pid;
-                    const isCustomLocal = p.id.startsWith('local_');
+                    const isSavedUser = p.id.startsWith('user_');
                     const cls = isAct
                         ? 'px-3 py-1.5 rounded-xl text-[11px] font-extrabold bg-droid-cyan text-droid-bg tap-scale inline-flex items-center gap-1.5'
                         : 'px-3 py-1.5 rounded-xl text-[11px] font-semibold bg-droid-bg border border-droid-border text-droid-muted tap-scale inline-flex items-center gap-1.5';
-                    const delBtn = isCustomLocal ? `<span onclick="event.stopPropagation(); deleteLocalProfile('${p.id}')" class="ml-0.5 px-1 rounded bg-black/20 hover:bg-droid-rose hover:text-white text-[10px]">✕</span>` : '';
+                    const delBtn = isSavedUser ? `<span onclick="event.stopPropagation(); removeSavedAniListAccount('${p.id}')" class="ml-0.5 px-1 rounded bg-black/20 hover:bg-droid-rose hover:text-white text-[10px]">✕</span>` : '';
                     return `<button type="button" onclick="switchProfile('${p.id}')" class="${cls}"><span>${p.name}</span>${delBtn}</button>`;
                 }).join('');
             }
@@ -101,6 +142,19 @@
                 lBtn.className = rule === 'LOCAL' ? 'px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-droid-cyan text-droid-bg' : 'px-2.5 py-1 rounded-lg text-[10px] font-bold text-droid-muted';
             }
         }
+        function removeSavedAniListAccount(targetId) {
+            if (!targetId || !targetId.startsWith('user_')) return;
+            const reg = getProfileRegistry();
+            const target = reg.find(p => p.id === targetId);
+            const pName = target ? target.name : targetId;
+            if (!confirm(`⚠️ Remove saved AniList account "${pName}" from this device?\n\nThis permanently deletes its saved token, cached lists, and any unsynced offline edits.`)) return;
+            ['auth','animelist','animeseeds','mangalist','mangaseeds','syncqueue'].forEach(k => localStorage.removeItem(`dingvault_p_${targetId}_${k}`));
+            saveProfileRegistry(reg.filter(p => p.id !== targetId));
+            if (getActiveProfileId() === targetId) switchProfile('guest');
+            else renderProfileManagerUI();
+            showSnackbar(`Removed saved account "${pName}"`);
+        }
+
         function deleteLocalProfile(targetId) {
             if (!targetId || !targetId.startsWith('local_')) return;
             const reg = getProfileRegistry();

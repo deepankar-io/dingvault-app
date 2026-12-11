@@ -194,7 +194,8 @@
                 if (rawAuth) state.auth = JSON.parse(rawAuth);
 
                 // Load offline sync queue
-                const rawQueue = localStorage.getItem(getScopedQueueKey()) || localStorage.getItem(STORAGE_SYNC_QUEUE_KEY);
+                localStorage.removeItem(STORAGE_SYNC_QUEUE_KEY);
+                const rawQueue = localStorage.getItem(getScopedQueueKey());
                 if (rawQueue) state.syncQueue = JSON.parse(rawQueue);
             } catch (e) {
                 console.warn('Failed reading localStorage', e);

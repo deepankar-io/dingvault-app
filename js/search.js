@@ -143,6 +143,7 @@
                 state._searchLoadedDomain = getMediaDomain();
                 try { localStorage.setItem(`dingvault_last_search_${state._searchLoadedDomain}`, JSON.stringify(state.searchResults.slice(0, 16))); } catch (e) {}
             } catch (err) {
+                console.warn('Search failed:', err);
                 if (reset) {
                     const dom = getMediaDomain();
                     let cachedSearch = null;
@@ -412,9 +413,16 @@
             }
         }
 
+        function getAnimeListMapForAirings() {
+            if (typeof getMediaDomain === 'function' && getMediaDomain() === 'ANIME') return state.userList || {};
+            const uid = state.auth?.viewer?.id;
+            const key = uid ? `dingvault_p_user_${uid}_animelist` : 'dingvault_p_guest_animelist';
+            try { return JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) { return {}; }
+        }
+
         function getUpcomingCachedAirings() {
             const nowSec = Math.floor(Date.now() / 1000);
-            return Object.values(state.userList || {})
+            return Object.values(getAnimeListMapForAirings())
                 .filter(e => e && (e.status === 'WATCHING' || e.status === 'PLANNING') && e.anime?.nextAiringEpisode?.airingAt > nowSec)
                 .sort((a, b) => a.anime.nextAiringEpisode.airingAt - b.anime.nextAiringEpisode.airingAt);
         }
@@ -494,9 +502,13 @@
         async function cancelAllScheduledAiringNotifications() {
             const ln = window.Capacitor?.Plugins?.LocalNotifications;
             try {
-                const prevIds = JSON.parse(localStorage.getItem('dingvault_scheduled_notif_ids') || '[]');
-                if (ln && prevIds.length > 0) {
-                    await ln.cancel({ notifications: prevIds.map(id => ({ id: Number(id) })) });
+                const idSet = new Set(JSON.parse(localStorage.getItem('dingvault_scheduled_notif_ids') || '[]').map(Number));
+                if (ln && typeof ln.getPending === 'function') {
+                    const pending = await ln.getPending();
+                    (pending?.notifications || []).forEach(n => { if (n?.id != null) idSet.add(Number(n.id)); });
+                }
+                if (ln && idSet.size > 0) {
+                    await ln.cancel({ notifications: Array.from(idSet).map(id => ({ id })) });
                 }
             } catch (e) {}
             localStorage.removeItem('dingvault_scheduled_notif_ids');
@@ -526,7 +538,7 @@
                         id: (Number(e.anime.id) * 100 + Number(epNum)) % 2147483647,
                         title: `New Episode Airing: ${title}`,
                         body: `Episode ${epNum} is now airing!`,
-                        schedule: { at: fireAt },
+                        schedule: { at: fireAt, allowWhileIdle: true },
                         smallIcon: 'ic_launcher',
                         autoCancel: true,
                         ongoing: false
