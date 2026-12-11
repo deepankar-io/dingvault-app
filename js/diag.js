@@ -32,9 +32,9 @@
     'auth.js': ['syncAuthenticatedUserList', 'loginWithAniListToken'],
     'foryou.js': ['runTasteRecommendationEngine'],
     'search.js': ['fetchSearchAnime'],
-    'domains.js': ['getMediaDomain', 'openAppSettingsSheet'],
+    'domains.js': ['getMediaDomain', 'openAppSettingsSheet', 'mergeGuestScratchpadToAniList', 'removeSavedAniListAccount'],
     'mylist.js': ['openDetailSheet', 'renderMyListCards'],
-    'exports.js': ['exportListJSON']
+    'exports.js': ['exportListJSON', 'resolveMalIdsOnAniList']
   };
 
   // ---------- safe storage ----------
@@ -272,7 +272,7 @@
     try { localStorage.setItem('dv_probe', '1'); localStorage.removeItem('dv_probe'); return true; } catch (e) { return false; }
   }
   function queueLen() {
-    try { var q = JSON.parse(lsGet('dingvault_sync_queue') || '[]'); return Array.isArray(q) ? q.length : '?'; } catch (e) { return '?'; }
+    try { var p = lsGet('dingvault_active_profile') || 'guest'; var q = JSON.parse(lsGet('dingvault_p_' + p + '_syncqueue') || '[]'); return Array.isArray(q) ? q.length : '?'; } catch (e) { return '?'; }
   }
 
   function header() {
