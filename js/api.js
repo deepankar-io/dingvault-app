@@ -259,7 +259,7 @@
             } else {
                 window.open(siteUrl, '_blank', 'noopener,noreferrer');
             }
-            showSnackbar('Tap the blue ☰ menu (bottom-right) → Logout on anilist.co, then return here', false, 'OAUTH');
+            showSnackbar('Log out on anilist.co, close the tab, then tap Login with AniList', false, 'OAUTH');
         }
 
         function startOAuthLogin() {
