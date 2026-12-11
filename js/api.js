@@ -2,17 +2,24 @@
         // OFFLINE SYNC QUEUE
         // ==========================================
         function queueMutation(mutation) {
+            const uid = state.auth?.viewer?.id;
+            if (!uid) return;
             state.syncQueue.push({
                 ...mutation,
+                userId: uid,
                 timestamp: Date.now(),
                 retries: 0
             });
             saveLocalState();
         }
 
+        let _flushing = false;
         async function flushSyncQueue() {
+            if (_flushing) return;
             if (!state.auth?.token || state.syncQueue.length === 0) return;
             if (!state.isOnline) return;
+            _flushing = true;
+            try {
 
             // Process queue sequentially with ~900ms pacing
             while (state.syncQueue.length > 0) {
@@ -22,6 +29,11 @@
                 }
 
                 const mutation = state.syncQueue[0];
+                if (mutation.userId && Number(mutation.userId) !== Number(state.auth?.viewer?.id)) {
+                    state.syncQueue.shift();
+                    saveLocalState();
+                    continue;
+                }
                 try {
                     const data = await aniListGraphQL(mutation.query, mutation.variables, true);
                     // Save returned entryId back to local list on SaveMediaListEntry success
@@ -50,12 +62,11 @@
                     }
 
                     if (is401) {
-                        // Token expired - alert user (already handled in aniListGraphQL but double-check)
-                        state.auth = null;
+                        if (state.auth) { state.auth.token = null; state.auth.expired = true; }
                         saveLocalState();
-                        showSnackbar('Token expired — please re-login in Account tab', true, 'EXPIRED');
+                        showSnackbar('Session expired — Needs Re-Login in Account tab', true, 'EXPIRED');
                         updateAccountUI();
-                        return; // Stop syncing
+                        return;
                     }
 
                     // Other errors - increment retries
@@ -76,6 +87,9 @@
                 if (state.syncQueue.length > 0) {
                     await new Promise(r => setTimeout(r, 900));
                 }
+            }
+            } finally {
+                _flushing = false;
             }
             updateAccountUI(); // Final update to SYNCED
         }
@@ -239,16 +253,14 @@
             });
         }
 
-        function toggleManualToken() {
-            const section = document.getElementById('manual-token-section');
-            const chevron = document.getElementById('manual-token-chevron');
-            if (section.classList.contains('hidden')) {
-                section.classList.remove('hidden');
-                chevron.style.transform = 'rotate(180deg)';
+        function switchAniListBrowserAccount() {
+            const siteUrl = 'https://anilist.co';
+            if (window.Capacitor?.Plugins?.Browser) {
+                window.Capacitor.Plugins.Browser.open({ url: siteUrl, presentationStyle: 'fullscreen' });
             } else {
-                section.classList.add('hidden');
-                chevron.style.transform = 'rotate(0deg)';
+                window.open(siteUrl, '_blank', 'noopener,noreferrer');
             }
+            showSnackbar('Sign out on anilist.co, then return and tap Login with AniList', false, 'OAUTH');
         }
 
         function startOAuthLogin() {

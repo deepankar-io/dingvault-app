@@ -12,7 +12,7 @@
         }
         function getProfileRegistry() {
             try {
-                const raw = JSON.parse(localStorage.getItem('dingvault_profiles') || '[]');
+                const raw = JSON.parse(localStorage.getItem('dingvault_profiles') || '[]').filter(p => p.id === 'guest' || p.id.startsWith('user_'));
                 if (!raw.some(p => p.id === 'guest')) raw.unshift({ id: 'guest', name: 'Guest Mode', type: 'local' });
                 return raw;
             } catch (e) { return [{ id: 'guest', name: 'Guest Mode', type: 'local' }]; }
@@ -54,10 +54,31 @@
             renderProfileManagerUI();
             showSnackbar(rule === 'LOCAL' ? 'Conflict rule: Local Device wins' : 'Conflict rule: AniList Cloud wins');
         }
+        async function mergeGuestScratchpadToAniList() {
+            if (!state.auth?.token || !state.auth?.viewer?.id) { showSnackbar('Log in with AniList first', true); return; }
+            const gAnime = JSON.parse(localStorage.getItem('dingvault_p_guest_animelist') || '{}');
+            const gManga = JSON.parse(localStorage.getItem('dingvault_p_guest_mangalist') || '{}');
+            const allGuest = { ...gAnime, ...gManga };
+            const entries = Object.values(allGuest).filter(e => e && e.status && e.status !== 'NONE');
+            if (!entries.length) { showSnackbar('Guest scratchpad is empty'); return; }
+            if (!confirm(`Merge ${entries.length} Guest scratchpad title(s) into your AniList account?`)) return;
+            for (const e of entries) {
+                state.userList[e.anime.id] = { ...e, updatedAt: Date.now() };
+                if (typeof pushEntryToAniList === 'function') await pushEntryToAniList(e.anime.id);
+            }
+            saveLocalState();
+            if (typeof refreshActiveTabUI === 'function') refreshActiveTabUI();
+            showSnackbar(`Merged ${entries.length} title(s) into AniList`, false, 'SYNCED');
+        }
         function renderProfileManagerUI() {
             const pid = getActiveProfileId();
             const reg = getProfileRegistry();
             const active = reg.find(p => p.id === pid) || reg[0];
+            const mRow = document.getElementById('merge-guest-row');
+            if (mRow) {
+                const hasG = Object.keys(JSON.parse(localStorage.getItem('dingvault_p_guest_animelist') || '{}')).length + Object.keys(JSON.parse(localStorage.getItem('dingvault_p_guest_mangalist') || '{}')).length > 0;
+                mRow.classList.toggle('hidden', !(state.auth?.token && hasG));
+            }
             const badge = document.getElementById('active-profile-badge');
             if (badge && active) badge.textContent = active.name;
             const listEl = document.getElementById('profile-pills-list');
@@ -292,61 +313,6 @@
             localStorage.setItem('dingvault_nsfw_enabled', enabled ? 'true' : 'false');
         }
 
-        function getErrorLog() {
-            try { return JSON.parse(localStorage.getItem('dingvault_error_log') || '[]'); } catch { return []; }
-        }
-
-        function addErrorToLog(message) {
-            const log = getErrorLog();
-            log.push({ time: new Date().toLocaleString(), message: String(message) });
-            while (log.length > 40) log.shift();
-            localStorage.setItem('dingvault_error_log', JSON.stringify(log));
-            renderDiagnosticsPanel();
-        }
-
-        (function upgradeDiagnosticsHooks() {
-            if (window._diagUpgraded) return;
-            window._diagUpgraded = true;
-            const origErr = console.error;
-            const origWarn = console.warn;
-            console.error = function(...args) {
-                addErrorToLog('[CONSOLE.ERROR] ' + args.map(a => (a && a.message) ? a.message : String(a)).join(' '));
-                origErr.apply(console, args);
-            };
-            console.warn = function(...args) {
-                const msg = args.map(a => (a && a.message) ? a.message : String(a)).join(' ');
-                if (!msg.includes('https://tailwindcss.com')) addErrorToLog('[WARN] ' + msg);
-                origWarn.apply(console, args);
-            };
-            window.addEventListener('error', function(ev) {
-                if (ev.target && ev.target.tagName === 'IMG' && ev.target.src) {
-                    addErrorToLog('[IMG FAILED] ' + ev.target.src.slice(0, 90));
-                }
-            }, true);
-        })();
-
-        function renderDiagnosticsPanel() {
-            const panel = document.getElementById('diagnostics-panel');
-            if (!panel) return;
-            const log = getErrorLog();
-            if (log.length === 0) { panel.textContent = 'No issues detected so far. System stable.'; return; }
-            panel.textContent = log.map(function(e) { return '[' + e.time + '] ' + e.message; }).join('\n');
-            panel.scrollTop = panel.scrollHeight;
-        }
-
-        function clearDiagnosticsReport() {
-            localStorage.removeItem('dingvault_error_log');
-            renderDiagnosticsPanel();
-        }
-
-        function copyDiagnosticsReport() {
-            const log = getErrorLog();
-            const text = log.length ? log.map(function(e) { return '[' + e.time + '] ' + e.message; }).join('\n') : 'No issues detected.';
-            if (navigator.clipboard) navigator.clipboard.writeText(text);
-        }
-
-        window.addEventListener('error', function(e) { addErrorToLog((e.filename || '?') + ':' + e.lineno + ':' + e.colno + ' ' + e.message); });
-        window.addEventListener('unhandledrejection', function(e) { addErrorToLog('Unhandled rejection: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason))); });
 
         function applySearchFilters() {
             state.searchFormatFilter = state.searchFormatFilters.length === 1 ? state.searchFormatFilters[0] : '';
@@ -366,19 +332,6 @@
             fetchSearchAnime(true);
         }
 
-        function resetSearchFilters() {
-            state.searchGenreFilter = '';
-            state.searchFormatFilter = '';
-            state.searchStatusFilter = '';
-            state.searchGenreFilters = [];
-            state.searchFormatFilters = [];
-            state.searchStatusFilters = [];
-            if (typeof renderFormatChips === 'function') renderFormatChips();
-            if (typeof renderStatusChips === 'function') renderStatusChips();
-            if (typeof renderGenreChips === 'function') renderGenreChips();
-            updateSearchFilterUI();
-            fetchSearchAnime(true);
-        }
 
         // ==========================================
         // FOR YOU ISOLATED FILTER SHEET HANDLERS

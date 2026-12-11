@@ -8,6 +8,10 @@
         const STORAGE_SEEDS_KEY = 'dingvault_v2_tasteseeds';
         const STORAGE_AUTH_KEY = 'dingvault_v2_auth';
         const STORAGE_SYNC_QUEUE_KEY = 'dingvault_sync_queue';
+        function getScopedQueueKey() {
+            const uid = state.auth?.viewer?.id;
+            return uid ? `dingvault_p_user_${uid}_syncqueue` : 'dingvault_p_guest_syncqueue';
+        }
         const LEGACY_LIST_KEY = 'anidroid_v2_userlist';
         const LEGACY_SEEDS_KEY = 'anidroid_v2_tasteseeds';
         const LEGACY_AUTH_KEY = 'anidroid_v2_auth';
@@ -109,6 +113,7 @@
         // Reusable GraphQL Media Fragment with Tags & Recommendations
         const MEDIA_FIELDS_FRAGMENT = `
             id
+            idMal
             title { romaji english native }
             coverImage { extraLarge large }
             bannerImage
@@ -137,18 +142,6 @@
             loadDomainListsFromStorage('ANIME');
             syncMediaDomainUI();
             checkUrlHashForOAuthToken();
-            if (window.Capacitor?.Plugins?.App) {
-                window.Capacitor.Plugins.App.addListener('appUrlOpen', ({ url }) => {
-                    if (url && url.includes('access_token=')) {
-                        try { window.Capacitor?.Plugins?.Browser?.close(); } catch (e) {}
-                        const hashPart = url.split('#')[1];
-                        if (hashPart) {
-                            window.location.hash = '#' + hashPart;
-                            checkUrlHashForOAuthToken();
-                        }
-                    }
-                });
-            }
             updateAccountUI();
             if (typeof renderProfileManagerUI === 'function') renderProfileManagerUI();
             updateMyListBadges();
@@ -162,6 +155,7 @@
             // Run Taste Analyzer & Recommendations on boot
             state.recommendations = [];
             runTasteRecommendationEngine(true);
+            if (window.DVDiag) DVDiag.bootDone();
         });
 
         function loadLocalState() {
@@ -200,7 +194,7 @@
                 if (rawAuth) state.auth = JSON.parse(rawAuth);
 
                 // Load offline sync queue
-                const rawQueue = localStorage.getItem(STORAGE_SYNC_QUEUE_KEY);
+                const rawQueue = localStorage.getItem(getScopedQueueKey()) || localStorage.getItem(STORAGE_SYNC_QUEUE_KEY);
                 if (rawQueue) state.syncQueue = JSON.parse(rawQueue);
             } catch (e) {
                 console.warn('Failed reading localStorage', e);
@@ -216,7 +210,8 @@
                 }
                 if (state.auth) localStorage.setItem(STORAGE_AUTH_KEY, JSON.stringify(state.auth));
                 else localStorage.removeItem(STORAGE_AUTH_KEY);
-                localStorage.setItem(STORAGE_SYNC_QUEUE_KEY, JSON.stringify(state.syncQueue));
+                localStorage.setItem(getScopedQueueKey(), JSON.stringify(state.syncQueue));
+                localStorage.removeItem(STORAGE_SYNC_QUEUE_KEY);
                 updateMyListBadges();
             } catch (e) {
                 showSnackbar('Local storage error', true);

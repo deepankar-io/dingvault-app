@@ -1,6 +1,8 @@
-﻿# DingVault (Public Beta / Pre-Release)
+﻿# DingVault for AniList (Public Beta / Pre-Release)
 
-An offline-first Android **Anime, Manga, Manhwa & Manhua** tracker and personalized Taste Finder powered by the AniList GraphQL API. Built as a fast, native-feeling client with bundled offline assets rather than a slow browser wrapper.
+> **Disclaimer:** DingVault is an unofficial third-party client and is not affiliated with or endorsed by AniList.
+
+An offline-friendly Android (your library works offline; discovery & search require internet) **Anime, Manga, Manhwa & Manhua** tracker and personalized Taste Finder powered by the AniList GraphQL API. Built as a fast, native-feeling client with bundled offline assets rather than a slow browser wrapper.
 
 ## Download & Install (Android Testers)
 - **Direct APK Download:** Go to **[Releases](https://github.com/deepankar-io/dingvault-app/releases/tag/v0.9.0-pre)** and download the `.apk` directly (no `.zip` extraction required).

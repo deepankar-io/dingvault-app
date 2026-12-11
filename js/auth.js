@@ -13,6 +13,7 @@
 
             btn.disabled = true;
             btn.textContent = 'Verifying Account...';
+            const prevProfile = localStorage.getItem('dingvault_active_profile') || 'guest';
 
             try {
                 // Temporarily set token to test Viewer query
@@ -52,8 +53,12 @@
                 runTasteRecommendationEngine(true);
             } catch (err) {
                 state.auth = null;
+                localStorage.setItem('dingvault_active_profile', prevProfile);
+                loadDomainListsFromStorage(getMediaDomain());
                 saveLocalState();
                 updateAccountUI();
+                if (typeof renderProfileManagerUI === 'function') renderProfileManagerUI();
+                if (typeof refreshActiveTabUI === 'function') refreshActiveTabUI();
                 showSnackbar(`Login failed: ${err.message}`, true);
             } finally {
                 btn.disabled = false;
@@ -61,104 +66,73 @@
             }
         }
 
-        async function syncAuthenticatedUserList() {
-            if (!state.auth?.viewer?.id) return;
-            const btn = document.getElementById('resync-auth-btn');
-            if (btn) {
-                btn.disabled = true;
-                btn.querySelector('span').textContent = 'Syncing...';
+        async function fetchFullDomainFromAniList(userId, domain) {
+            const favField = domain === 'MANGA' ? 'manga' : 'anime';
+            const favNodes = [];
+            let favPage = 1, hasMoreFavs = true;
+            while (hasMoreFavs && favPage <= 10) {
+                const qFav = "query ($userId: Int, $page: Int) { User(id: $userId) { favourites { " + favField + "(page: $page, perPage: 50) { pageInfo { hasNextPage } nodes { " + MEDIA_FIELDS_FRAGMENT + " } } } } }";
+                const fData = await aniListGraphQL(qFav, { userId, page: favPage }, true);
+                const conn = fData?.User?.favourites?.[favField];
+                (conn?.nodes || []).forEach(n => favNodes.push(n));
+                hasMoreFavs = Boolean(conn?.pageInfo?.hasNextPage);
+                favPage++;
             }
-
-            // Preserve pre-login local entries (merge after sync)
-            const preLoginLocalEntries = { ...state.userList };
-
-            try {
-                const data = await aniListGraphQL(`
-                    query ($userId: Int) {
-                        MediaListCollection(userId: $userId, type: ${getMediaDomain()}) {
-                            lists {
-                                entries {
-                                    id
-                                    status
-                                    score(format: POINT_10_DECIMAL)
-                                    progress
-                                    notes
-                                    media {
-                                        ${MEDIA_FIELDS_FRAGMENT}
-                                    }
-                                }
-                            }
-                        }
-                        User(id: $userId) {
-                            favourites {
-                                ${getMediaDomain() === 'MANGA' ? 'manga' : 'anime'}(perPage: 50) {
-                                    nodes {
-                                        ${MEDIA_FIELDS_FRAGMENT}
-                                    }
-                                }
-                            }
-                        }
-                    }
-                `, { userId: state.auth.viewer.id }, true);
-
-                const favNodes = data.User?.favourites?.manga?.nodes || data.User?.favourites?.anime?.nodes || [];
-                const favIds = new Set(favNodes.map(a => a.id));
-                const newList = {};
-
-                // Add favorites first so even non-list favorites are known
-                favNodes.forEach(media => {
-                    newList[media.id] = {
-                        entryId: null,
-                        anime: media,
-                        status: 'NONE',
-                        progress: 0,
-                        score: 0,
-                        notes: '',
-                        favorite: true,
-                        updatedAt: Date.now()
-                    };
-                });
-
-                let count = 0;
-                const anilistMediaIds = new Set();
-                (data.MediaListCollection?.lists || []).forEach(list => {
+            const favIds = new Set(favNodes.map(a => a.id));
+            const domainMap = {};
+            favNodes.forEach(media => {
+                domainMap[media.id] = { entryId: null, anime: media, status: 'NONE', progress: 0, score: 0, notes: '', favorite: true, updatedAt: Date.now() };
+            });
+            let count = 0, chunk = 1, hasNextChunk = true;
+            while (hasNextChunk && chunk <= 10) {
+                const qCol = "query ($userId: Int, $chunk: Int) { MediaListCollection(userId: $userId, type: " + domain + ", chunk: $chunk, perChunk: 500) { hasNextChunk lists { entries { id status score(format: POINT_10_DECIMAL) progress notes media { " + MEDIA_FIELDS_FRAGMENT + " } } } } }";
+                const cData = await aniListGraphQL(qCol, { userId, chunk }, true);
+                const col = cData?.MediaListCollection;
+                (col?.lists || []).forEach(list => {
                     (list.entries || []).forEach(entry => {
                         if (!entry.media) return;
                         const mappedStatus = entry.status === 'REPEATING' ? 'WATCHING' : entry.status;
-                        newList[entry.media.id] = {
-                            entryId: entry.id,
-                            anime: entry.media,
-                            status: mappedStatus,
-                            progress: entry.progress || 0,
-                            score: entry.score || 0,
-                            notes: entry.notes || '',
-                            favorite: favIds.has(entry.media.id),
-                            updatedAt: Date.now()
-                        };
-                        anilistMediaIds.add(entry.media.id);
+                        domainMap[entry.media.id] = { entryId: entry.id, anime: entry.media, status: mappedStatus, progress: entry.progress || 0, score: entry.score || 0, notes: entry.notes || '', favorite: favIds.has(entry.media.id), updatedAt: Date.now() };
                         count++;
                     });
                 });
+                hasNextChunk = Boolean(col?.hasNextChunk);
+                chunk++;
+            }
+            return { map: domainMap, count };
+        }
 
-                const conflictRule = localStorage.getItem('dingvault_conflict_rule') || 'CLOUD';
-                if (conflictRule === 'LOCAL') {
-                    Object.entries(preLoginLocalEntries).forEach(([id, localEntry]) => {
-                        if (localEntry && localEntry.status && localEntry.status !== 'NONE') {
-                            newList[id] = { ...(newList[id] || {}), ...localEntry };
-                        }
+        async function syncAuthenticatedUserList() {
+            const userId = state.auth?.viewer?.id;
+            if (!userId) return;
+            const btn = document.getElementById('resync-auth-btn');
+            if (btn) { btn.disabled = true; btn.querySelector('span').textContent = 'Syncing...'; }
+            const activeDom = getMediaDomain();
+            const otherDom = activeDom === 'MANGA' ? 'ANIME' : 'MANGA';
+            const conflictRule = localStorage.getItem('dingvault_conflict_rule') || 'CLOUD';
+            const prevActive = { ...state.userList };
+            try {
+                const activeRes = await fetchFullDomainFromAniList(userId, activeDom);
+                const otherRes = await fetchFullDomainFromAniList(userId, otherDom);
+                const applyConflict = (cloudMap, localMap) => {
+                    if (conflictRule !== 'LOCAL') return cloudMap;
+                    const merged = { ...cloudMap };
+                    Object.entries(localMap || {}).forEach(([id, le]) => {
+                        if (le && le.status && le.status !== 'NONE') merged[id] = { ...(merged[id] || {}), ...le };
                     });
-                }
-                state.userList = newList;
+                    return merged;
+                };
+                state.userList = applyConflict(activeRes.map, prevActive);
+                const otherKey = otherDom === 'MANGA' ? `dingvault_p_user_${userId}_mangalist` : `dingvault_p_user_${userId}_animelist`;
+                const prevOther = JSON.parse(localStorage.getItem(otherKey) || '{}');
+                localStorage.setItem(otherKey, JSON.stringify(applyConflict(otherRes.map, prevOther)));
                 saveLocalState();
                 refreshActiveTabUI();
-                showSnackbar(`Synced ${count} titles from AniList`, false, 'ANILIST');
+                showSnackbar(`Synced ${activeRes.count + otherRes.count} titles (Anime & Manga)`, false, 'ANILIST');
             } catch (err) {
                 showSnackbar(`Sync error: ${err.message}`, true);
             } finally {
-                if (btn) {
-                    btn.disabled = false;
-                    btn.querySelector('span').textContent = 'Pull AniList Now';
-                }
+                if (btn) { btn.disabled = false; btn.querySelector('span').textContent = 'Pull AniList Now'; }
             }
         }
 
@@ -235,6 +209,9 @@
         }
 
         function logoutAniListAccount() {
+            if (state.syncQueue && state.syncQueue.length > 0) {
+                if (!confirm(`⚠️ You have ${state.syncQueue.length} unsynced offline edit(s) waiting to sync to AniList.\n\nLogging out now will discard those pending edits. Log out anyway?`)) return;
+            }
             const prevUid = state.auth?.viewer?.id;
             if (prevUid) {
                 localStorage.removeItem(`dingvault_p_user_${prevUid}_animelist`);
@@ -335,7 +312,7 @@
                 DROPPED: 'DROPPED'
             };
 
-            const mutation = {
+            let mutation = {
                 query: `
                     mutation ($mediaId: Int, $status: MediaListStatus, $scoreRaw: Int, $progress: Int, $notes: String) {
                         SaveMediaListEntry(
@@ -393,89 +370,29 @@
             }
         }
 
-        async function pushFavoriteToAniList(mediaId) {
+        async function pushFavoriteToAniList(mediaId, desiredFav) {
             if (!state.auth?.token) return false;
-            const mutation = {
-                query: `
-                    mutation ($animeId: Int) {
-                        ToggleFavourite(animeId: $animeId) {
-                            anime { nodes { id } }
-                        }
-                    }
-                `,
-                variables: { animeId: Number(mediaId) }
-            };
+            const fmt = state.userList[mediaId]?.anime?.format || state.sheetAnime?.format || '';
+            const isManga = getMediaDomain() === 'MANGA' || ['MANGA', 'NOVEL', 'ONE_SHOT'].includes(fmt);
+            const mutation = isManga
+                ? { query: `mutation ($mangaId: Int) { ToggleFavourite(mangaId: $mangaId) { manga { nodes { id } } } }`, variables: { mangaId: Number(mediaId) } }
+                : { query: `mutation ($animeId: Int) { ToggleFavourite(animeId: $animeId) { anime { nodes { id } } } }`, variables: { animeId: Number(mediaId) } };
 
             try {
-                await aniListGraphQL(mutation.query, mutation.variables, true);
+                const data = await aniListGraphQL(mutation.query, mutation.variables, true);
+                if (typeof desiredFav === 'boolean') {
+                    const nodes = data?.ToggleFavourite?.manga?.nodes || data?.ToggleFavourite?.anime?.nodes || [];
+                    const nowFav = nodes.some(n => Number(n.id) === Number(mediaId));
+                    if (nowFav !== desiredFav) {
+                        await aniListGraphQL(mutation.query, mutation.variables, true);
+                    }
+                }
                 return true;
             } catch (err) {
                 console.warn('Favorite sync error:', err);
-                // Queue for retry when online
                 queueMutation(mutation);
                 showSnackbar(`Favorite saved locally (queued for sync)`, false, 'OFFLINE');
-                updateAccountUI(); // Update sync status badge
+                updateAccountUI();
                 return false;
             }
         }
-
-        // Public username read-only import
-        async function importPublicUsername() {
-            const username = document.getElementById('public-username-input').value.trim();
-            const btn = document.getElementById('public-import-btn');
-            if (!username) {
-                showSnackbar('Enter a public AniList username', true);
-                return;
-            }
-
-            btn.disabled = true;
-            btn.textContent = '...';
-            try {
-                const data = await aniListGraphQL(`
-                    query ($userName: String) {
-                        MediaListCollection(userName: $userName, type: ${getMediaDomain()}) {
-                            lists {
-                                entries {
-                                    status
-                                    score(format: POINT_10_DECIMAL)
-                                    progress
-                                    notes
-                                    media {
-                                        ${MEDIA_FIELDS_FRAGMENT}
-                                    }
-                                }
-                            }
-                        }
-                    }
-                `, { userName: username });
-
-                let imported = 0;
-                (data.MediaListCollection?.lists || []).forEach(list => {
-                    (list.entries || []).forEach(entry => {
-                        if (!entry.media) return;
-                        const mappedStatus = entry.status === 'REPEATING' ? 'WATCHING' : entry.status;
-                        state.userList[entry.media.id] = {
-                            entryId: null,
-                            anime: entry.media,
-                            status: mappedStatus,
-                            progress: entry.progress || 0,
-                            score: entry.score || 0,
-                            notes: entry.notes || '',
-                            favorite: state.userList[entry.media.id]?.favorite || false,
-                            updatedAt: Date.now()
-                        };
-                        imported++;
-                    });
-                });
-
-                saveLocalState();
-                showSnackbar(`Imported ${imported} titles from ${username}`);
-                runTasteRecommendationEngine(true);
-            } catch (err) {
-                showSnackbar(`Import failed: ${err.message}`, true);
-            } finally {
-                btn.disabled = false;
-                btn.textContent = 'Import';
-            }
-        }
-

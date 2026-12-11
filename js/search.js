@@ -102,7 +102,9 @@
             if (officialGenres.length) variables.genre_in = officialGenres;
             if (themeTags.length) variables.tag_in = themeTags;
             if (selectedFormats.length) variables.format_in = selectedFormats;
-            if (selectedStatuses.length) variables.status_in = selectedStatuses;
+            const STATUS_ENUM_MAP = { Releasing: 'RELEASING', Finished: 'FINISHED', Upcoming: 'NOT_YET_RELEASED', RELEASING: 'RELEASING', FINISHED: 'FINISHED', NOT_YET_RELEASED: 'NOT_YET_RELEASED' };
+            const mappedStatuses = selectedStatuses.map(st => STATUS_ENUM_MAP[st]).filter(Boolean);
+            if (mappedStatuses.length) variables.status_in = mappedStatuses;
             if (localStorage.getItem('dingvault_nsfw_enabled') !== 'true') variables.isAdult = false;
             variables.mediaType = getMediaDomain();
             if (variables.mediaType === 'MANGA' && state.mangaOriginFilter && state.mangaOriginFilter !== 'ALL') {
@@ -139,9 +141,13 @@
                 }
                 state.searchResults = reset ? fetchedList : [...state.searchResults, ...fetchedList];
                 state._searchLoadedDomain = getMediaDomain();
+                try { localStorage.setItem(`dingvault_last_search_${state._searchLoadedDomain}`, JSON.stringify(state.searchResults.slice(0, 16))); } catch (e) {}
             } catch (err) {
                 if (reset) {
-                    state.searchResults = getMediaDomain() === 'MANGA' ? [] : CURATED_FALLBACK;
+                    const dom = getMediaDomain();
+                    let cachedSearch = null;
+                    try { cachedSearch = JSON.parse(localStorage.getItem(`dingvault_last_search_${dom}`) || 'null'); } catch (e) {}
+                    state.searchResults = (Array.isArray(cachedSearch) && cachedSearch.length > 0) ? cachedSearch : (dom === 'MANGA' ? [] : CURATED_FALLBACK);
                     state.searchHasMore = false;
                 }
             } finally {
@@ -401,6 +407,7 @@
             if (enabled) {
                 await scheduleCachedAiringNotifications(true);
             } else {
+                await cancelAllScheduledAiringNotifications();
                 showSnackbar('Airing Episode Alerts OFF');
             }
         }
@@ -484,6 +491,17 @@
             }
         }
 
+        async function cancelAllScheduledAiringNotifications() {
+            const ln = window.Capacitor?.Plugins?.LocalNotifications;
+            try {
+                const prevIds = JSON.parse(localStorage.getItem('dingvault_scheduled_notif_ids') || '[]');
+                if (ln && prevIds.length > 0) {
+                    await ln.cancel({ notifications: prevIds.map(id => ({ id: Number(id) })) });
+                }
+            } catch (e) {}
+            localStorage.removeItem('dingvault_scheduled_notif_ids');
+        }
+
         async function scheduleCachedAiringNotifications(showToast = false) {
             if (showToast) await refreshAiringData();
             renderAiringSchedule();
@@ -514,8 +532,10 @@
                         ongoing: false
                     };
                 });
+                await cancelAllScheduledAiringNotifications();
                 if (notifications.length > 0) {
                     await ln.schedule({ notifications });
+                    localStorage.setItem('dingvault_scheduled_notif_ids', JSON.stringify(notifications.map(n => n.id)));
                 }
                 if (showToast) showSnackbar(`Scheduled ${notifications.length} native episode alerts`, false, 'ALERTS');
             } catch (err) {

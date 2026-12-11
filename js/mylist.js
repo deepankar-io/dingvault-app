@@ -18,6 +18,7 @@
             };
 
             saveLocalState();
+            if (typeof scheduleCachedAiringNotifications === 'function') scheduleCachedAiringNotifications(false);
             refreshActiveTabUI();
 
             const title = anime.title.english || anime.title.romaji;
@@ -34,7 +35,8 @@
             const entry = state.userList[animeId];
             if (!entry) return;
 
-            const maxEps = entry.anime.episodes;
+            const isM = getMediaDomain() === 'MANGA' || ['MANGA', 'NOVEL', 'ONE_SHOT'].includes(entry.anime.format);
+            const maxEps = isM ? (entry.anime.chapters || entry.anime.episodes) : entry.anime.episodes;
             let nextEp = (Number(entry.progress) || 0) + 1;
             if (maxEps && nextEp >= maxEps) {
                 nextEp = maxEps;
@@ -48,9 +50,9 @@
 
             if (state.auth?.token) {
                 const ok = await pushEntryToAniList(animeId);
-                if (ok) showSnackbar(`Synced Ep ${nextEp} to AniList ✓`, false, 'ANILIST');
+                if (ok) showSnackbar(`Synced ${isM ? 'Ch' : 'Ep'} ${nextEp} to AniList ✓`, false, 'ANILIST');
             } else {
-                showSnackbar(`Episode ${nextEp}${maxEps ? '/' + maxEps : ''}`);
+                showSnackbar(`${isM ? 'Chapter' : 'Episode'} ${nextEp}${maxEps ? '/' + maxEps : ''}`);
             }
         }
 
@@ -441,7 +443,7 @@
             refreshActiveTabUI();
 
             if (state.auth?.token) {
-                await pushFavoriteToAniList(id);
+                await pushFavoriteToAniList(id, isFav);
                 showSnackbar(isFav ? 'Favorited on AniList ❤️' : 'Unfavorited on AniList', false, 'ANILIST');
             } else {
                 showSnackbar(isFav ? 'Added to Favorites ❤️' : 'Removed from Favorites');
@@ -451,7 +453,7 @@
         function stepSheetEpisode(delta) {
             if (!state.sheetAnime) return;
             const inp = document.getElementById('sheet-entry-progress');
-            const maxEps = state.sheetAnime.episodes;
+            const maxEps = state.sheetAnime.episodes || state.sheetAnime.chapters;
             let val = Math.max(0, (Number(inp.value) || 0) + delta);
             if (maxEps && val > maxEps) val = maxEps;
             inp.value = val;

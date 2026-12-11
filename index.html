@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <title>DingVault — Taste Finder & AniList Client</title>
+    <title>DingVault for AniList — Taste Finder & Tracker</title>
 
     <meta name="theme-color" content="#0b0e14">
     <meta name="mobile-web-app-capable" content="yes">
@@ -13,6 +13,7 @@
     <meta name="application-name" content="DingVault">
     <meta name="description" content="Personal Android AniList Client with Taste Analyzer, Smart Recommendations & Two-Way Account Sync">
 
+    <script src="./js/diag.js"></script>
     <script src="./vendor/tailwind.js"></script>
     <link rel="manifest" href="./manifest.json">
 
@@ -312,7 +313,7 @@
             <button onclick="exportTasteSeedsJSON()" class="w-full h-12 px-4 rounded-2xl bg-droid-bg border border-droid-border flex items-center justify-between text-xs font-semibold text-white tap-scale"><span>Export Taste Seeds (.json)</span><span class="text-droid-violet font-bold">Save / Share</span></button>
             <button onclick="closeAppSettingsSheet(); openCustomExportPage();" class="w-full h-12 px-4 rounded-2xl bg-gradient-to-r from-droid-cyan/15 to-droid-violet/15 border border-droid-cyan/40 flex items-center justify-between text-xs font-bold text-white tap-scale"><span>Custom List Export Builder</span><span class="text-droid-cyan font-extrabold">Open Page →</span></button>
             <button onclick="exportListXML()" class="w-full h-12 px-4 rounded-2xl bg-droid-bg border border-droid-border flex items-center justify-between text-xs font-semibold text-white tap-scale"><span>Export MAL / AniList XML (.xml)</span><span class="text-droid-cyan font-bold">Save / Share</span></button>
-            <label class="w-full h-12 px-4 rounded-2xl bg-droid-bg border border-droid-border flex items-center justify-between text-xs font-semibold text-white tap-scale cursor-pointer"><span>Restore Backup (.json / .xml)</span><span class="text-droid-green font-bold">Upload</span><input type="file" accept=".json,.xml,application/json,text/xml,application/xml,text/plain,*/*" onchange="importListBackup(event)" class="hidden"></label>
+            <label class="w-full h-12 px-4 rounded-2xl bg-droid-bg border border-droid-border flex items-center justify-between text-xs font-semibold text-white tap-scale cursor-pointer"><span>Import / Restore (.json / .xml)</span><span class="text-droid-green font-bold">Upload</span><input type="file" accept=".json,.xml,application/json,text/xml,application/xml,text/plain,*/*" onchange="importListBackup(event)" class="hidden"></label>
         </div>
         <div id="settings-layer-logs" class="settings-sublayer hidden space-y-3">
             <div id="settings-activity-extra" class="space-y-3"></div>
@@ -650,21 +651,22 @@
             <!-- TAB 4: ACCOUNT, LOGIN & TWO-WAY ANILIST SYNC             -->
             <!-- ======================================================== -->
             <section id="tab-account" class="hidden p-4 space-y-4">
-                <div id="note-account" class="flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl bg-droid-surface/80 border border-droid-border/80 text-[11px] text-droid-muted"><span><strong class="text-droid-cyan">Account & Sync:</strong> Connect AniList for two-way cloud sync or manage backups offline.</span><button onclick="dismissTabNote('account')" class="w-6 h-6 rounded-lg bg-droid-bg text-droid-muted text-[10px] font-bold shrink-0">✕</button></div>
+                <div id="note-account" class="flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl bg-droid-surface/80 border border-droid-border/80 text-[11px] text-droid-muted"><span><strong class="text-droid-cyan">Account & Sync:</strong> Unofficial client, not affiliated with AniList. Connect AniList for two-way sync or use Guest Mode as a local preview.</span><button onclick="dismissTabNote('account')" class="w-6 h-6 rounded-lg bg-droid-bg text-droid-muted text-[10px] font-bold shrink-0">✕</button></div>
 
                 <!-- 0. PROFILE MANAGER & SYNC CONFLICT RULE -->
                 <div class="bg-droid-surface border border-droid-border rounded-3xl p-4 space-y-3">
                     <div class="flex items-center justify-between">
                         <div>
                             <h3 class="font-display font-bold text-sm text-white">Profiles & Isolation</h3>
-                            <p class="text-[11px] text-droid-muted">Guest & AniList libraries stay 100% separate</p>
+                            <p class="text-[11px] text-droid-muted">Guest scratchpad & AniList account stay separate</p>
                         </div>
                         <span id="active-profile-badge" class="px-2.5 py-1 rounded-full bg-droid-cyan/15 text-droid-cyan text-[10px] font-extrabold">Guest Mode</span>
                     </div>
                     <div id="profile-pills-list" class="flex flex-wrap gap-1.5"></div>
-                    <div class="flex gap-2">
-                        <input id="new-profile-name-input" type="text" placeholder="New local profile (e.g. Alt List)..." class="flex-1 h-9 bg-droid-bg border border-droid-border focus:border-droid-cyan rounded-xl px-3 text-xs text-white placeholder-droid-muted focus:outline-none">
-                        <button type="button" onclick="createLocalProfile(document.getElementById('new-profile-name-input').value); document.getElementById('new-profile-name-input').value='';" class="h-9 px-3 rounded-xl bg-droid-cyan/15 border border-droid-cyan/35 text-droid-cyan text-xs font-extrabold tap-scale">+ Add</button>
+                    <p class="text-[11px] text-droid-muted leading-relaxed">Guest Mode is a local preview scratchpad. Log in with AniList to sync and export your library.</p>
+                    <div id="merge-guest-row" class="hidden pt-2 border-t border-droid-border/70 flex items-center justify-between gap-2">
+                        <span class="text-[11px] text-droid-cyan font-semibold">Guest scratchpad has saved titles</span>
+                        <button type="button" onclick="mergeGuestScratchpadToAniList()" class="px-2.5 py-1 rounded-lg bg-droid-cyan text-droid-bg text-[10px] font-extrabold tap-scale">Merge into AniList</button>
                     </div>
                     <div class="pt-2 border-t border-droid-border/70 flex items-center justify-between gap-2">
                         <span class="text-[11px] text-droid-muted">Reset Guest Mode local storage only</span>
@@ -685,13 +687,14 @@
                 <!-- 1. AUTHENTICATED USER PROFILE CARD (SHOWN WHEN LOGGED IN) -->
                 <div id="logged-in-card" class="hidden bg-gradient-to-br from-droid-surface to-droid-surfaceLight border border-droid-green/40 rounded-3xl p-4 space-y-4">
                     <div class="flex items-center gap-3.5">
-                        <img id="auth-avatar" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://w3.org' width='100' height='100' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23141923'/%3E%3Ctext x='50' y='64' fill='%233db4f2' font-family='sans-serif' font-size='44' font-weight='bold' text-anchor='middle'%3EAL%3C/text%3E%3C/svg%3E" alt="Avatar" class="w-14 h-14 rounded-2xl object-cover border-2 border-droid-cyan bg-droid-bg shrink-0">
+                        <img id="auth-avatar" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Avatar" class="w-14 h-14 rounded-2xl object-cover border-2 border-droid-cyan bg-droid-bg shrink-0">
                         <div class="min-w-0 flex-1">
                             <div class="flex items-center gap-1.5">
                                 <span id="auth-sync-status" class="px-2 py-0.5 rounded-md bg-droid-green/15 text-droid-green text-[10px] font-extrabold">SYNCED</span>
                             </div>
                             <h2 id="auth-username" class="font-display font-extrabold text-base text-white truncate mt-1">AniList User</h2>
                             <p id="auth-stats-line" class="text-[11px] text-droid-muted">0 Anime • 0 Episodes</p>
+                            <button type="button" onclick="logoutAniListAccount(); switchAniListBrowserAccount();" class="mt-1 text-[10px] font-bold text-droid-cyan underline">Not you? Switch AniList account</button>
                         </div>
                 </div>
 
@@ -712,7 +715,7 @@
                         <div>
                             <span class="px-2 py-0.5 rounded bg-droid-cyan/15 text-droid-cyan text-[10px] font-extrabold uppercase">Real-Time Save</span>
                             <h2 class="font-display font-extrabold text-base text-white mt-1">Login to Your AniList Account</h2>
-                            <p class="text-xs text-droid-muted mt-0.5 leading-relaxed">Connect your AniList token so searching, rating, and adding anime saves directly to your official AniList profile.</p>
+                            <p class="text-xs text-droid-muted mt-0.5 leading-relaxed">Unofficial third-party client, not affiliated with AniList. Connect your AniList account for two-way sync.</p>
                         </div>
                 </div>
 
@@ -722,50 +725,20 @@
                         <span>Login with AniList</span>
                     </button>
 
-                    <!-- Paste Access Token & Login (Collapsible Fallback) -->
-                    <div class="border-t border-droid-border pt-3">
-                        <button type="button" onclick="toggleManualToken()" class="w-full flex items-center justify-between text-xs font-semibold text-droid-cyan py-1">
-                            <span>Or paste token manually</span>
-                            <svg id="manual-token-chevron" class="w-4 h-4 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                    <div class="p-3 rounded-2xl bg-droid-rose/10 border border-droid-rose/35 space-y-2">
+                        <p class="text-[11px] text-droid-rose font-semibold leading-snug">⚠️ Warning: Switching accounts opens anilist.co in your browser and will sign you out of any existing AniList session in that browser.</p>
+                        <button type="button" onclick="switchAniListBrowserAccount()" class="w-full py-2 rounded-xl bg-droid-rose/20 border border-droid-rose/40 text-droid-rose text-[11px] font-extrabold tap-scale">
+                            Open anilist.co to Switch Account →
                         </button>
-                        <div id="manual-token-section" class="hidden mt-3 space-y-2.5">
-                            <label class="block text-xs font-bold text-white">Paste Access Token & Login</label>
-                            <input
-                                type="password"
-                                id="anilist-token-input"
-                                placeholder="Paste your AniList Bearer Access Token..."
-                                class="w-full h-11 bg-droid-surface border border-droid-border focus:border-droid-cyan rounded-xl px-3 text-xs text-white placeholder-droid-muted focus:outline-none"
-                            >
-                            <button id="login-submit-btn" onclick="loginWithAniListToken()" class="w-full h-11 rounded-xl bg-droid-surface border border-droid-cyan/40 text-droid-cyan font-extrabold text-xs tap-scale">
-                                Login & Sync My AniList
-                            </button>
-                        </div>
                     </div>
                 </div>
 
                 <!-- 3. PUBLIC USERNAME IMPORT (READ-ONLY SYNC WITHOUT TOKEN) -->
-                <div class="bg-droid-surface border border-droid-border rounded-3xl p-4 space-y-3">
-                    <div>
-                        <h3 class="font-display font-bold text-sm text-white">Quick Public Username Import</h3>
-                        <p class="text-[11px] text-droid-muted mt-0.5">No token? Enter any public AniList username to import their list for Taste Analysis.</p>
-                    </div>
-                    <div class="flex gap-2">
-                        <input
-                            type="text"
-                            id="public-username-input"
-                            placeholder="Public AniList username..."
-                            class="flex-1 h-11 bg-droid-bg border border-droid-border focus:border-droid-cyan rounded-xl px-3 text-xs text-white placeholder-droid-muted focus:outline-none"
-                        >
-                        <button id="public-import-btn" onclick="importPublicUsername()" class="h-11 px-4 rounded-xl bg-droid-surfaceLight border border-droid-border text-white font-bold text-xs tap-scale shrink-0">
-                            Import
-                        </button>
-                    </div>
-                </div>
 
                 <!-- 4. BACKUP & EXPORT -->
                                 <div class="bg-droid-surface border border-droid-border rounded-3xl p-4 flex items-center justify-between gap-3">
                     <div class="min-w-0">
-                        <h3 class="font-display font-bold text-sm text-white">Backups & Custom Export</h3>
+                        <h3 class="font-display font-bold text-sm text-white">Export & Restore</h3>
                         <p class="text-[11px] text-droid-muted mt-0.5">Export My List, Taste Seeds, XML or open Custom Builder</p>
                     </div>
                     <button onclick="openAppSettingsSheet(); openSettingsSubLayer('backup', 'Backup & Custom Export');" class="h-10 px-3.5 rounded-xl bg-droid-cyan/15 border border-droid-cyan/30 text-droid-cyan text-xs font-extrabold shrink-0 tap-scale">Open ›</button>

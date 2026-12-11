@@ -270,6 +270,7 @@
                 scoredCandidates.sort((a, b) => b.matchPercent - a.matchPercent);
                 if (reqId !== state._recReqId) return; // stale: a newer request (domain/filter change) owns the UI
                 state.recommendations = scoredCandidates.slice(0, 18);
+                try { localStorage.setItem(`dingvault_last_recs_${reqDomain}`, JSON.stringify(state.recommendations)); } catch (e) {}
 
                 if (showFeedback) {
                     showSnackbar(`Found ${state.recommendations.length} personalized matches!`, false, 'DNA');
@@ -277,10 +278,15 @@
             } catch (err) {
                 console.warn('Using fallback recommendations:', err);
                 if (reqId === state._recReqId) {
-                    // curated fallback is anime-only: never show it in the Manga space
-                    state.recommendations = reqDomain === 'MANGA' ? [] : CURATED_FALLBACK
-                        .filter(m => !dna.excludeIds.has(m.id))
-                        .map(m => scoreCandidateMatch(m, dna, null));
+                    let cachedRecs = null;
+                    try { cachedRecs = JSON.parse(localStorage.getItem(`dingvault_last_recs_${reqDomain}`) || 'null'); } catch (e) {}
+                    if (Array.isArray(cachedRecs) && cachedRecs.length > 0) {
+                        state.recommendations = cachedRecs;
+                    } else {
+                        state.recommendations = reqDomain === 'MANGA' ? [] : CURATED_FALLBACK
+                            .filter(m => !dna.excludeIds.has(m.id))
+                            .map(m => scoreCandidateMatch(m, dna, null));
+                    }
                 }
             } finally {
                 if (reqId === state._recReqId) {

@@ -7,6 +7,7 @@
         let _customExportMap = {};
 
         function openCustomExportPage() {
+            if (!state.auth?.token) { showSnackbar('Log in with AniList to sync and export your library', true); return; }
             const page = document.getElementById('custom-export-page');
             if (!page) return;
             page.classList.remove('hidden');
@@ -171,6 +172,7 @@
         }
 
         async function exportListJSON() {
+            if (!state.auth?.token) { showSnackbar('Log in with AniList to sync and export your library', true); return; }
             const myListOnly = {};
             Object.entries(state.userList || {}).forEach(([id, entry]) => {
                 if (entry && entry.status && entry.status !== 'NONE') {
@@ -194,6 +196,7 @@
         }
 
         async function exportTasteSeedsJSON() {
+            if (!state.auth?.token) { showSnackbar('Log in with AniList to sync and export your library', true); return; }
             const seeds = Array.isArray(state.tasteSeeds) ? state.tasteSeeds : [];
             if (seeds.length === 0) {
                 showSnackbar('No Taste Seeds added yet', true);
@@ -211,23 +214,43 @@
         }
 
         async function exportListXML() {
-            const entries = Object.values(state.userList).filter(e => e.status && e.status !== 'NONE');
-            const statusMap = {
-                WATCHING: 'Watching', COMPLETED: 'Completed', PLANNING: 'Plan to Watch', PAUSED: 'On-Hold', DROPPED: 'Dropped'
-            };
-            const xmlItems = entries.map(e => `
+            if (!state.auth?.token) { showSnackbar('Log in with AniList to sync and export your library', true); return; }
+            const isManga = typeof getMediaDomain === 'function' && getMediaDomain() === 'MANGA';
+            const entries = Object.values(state.userList).filter(e => e && e.status && e.status !== 'NONE');
+            const statusMap = isManga
+                ? { WATCHING: 'Reading', COMPLETED: 'Completed', PLANNING: 'Plan to Read', PAUSED: 'On-Hold', DROPPED: 'Dropped' }
+                : { WATCHING: 'Watching', COMPLETED: 'Completed', PLANNING: 'Plan to Watch', PAUSED: 'On-Hold', DROPPED: 'Dropped' };
+            const xmlItems = entries.map(e => {
+                const malOrId = e.anime.idMal || e.anime.id;
+                const title = e.anime.title.english || e.anime.title.romaji;
+                if (isManga) {
+                    return `
+    <manga>
+        <manga_mangadb_id>${malOrId}</manga_mangadb_id>
+        <manga_anilist_id>${e.anime.id}</manga_anilist_id>
+        <manga_title><![CDATA[${title}]]></manga_title>
+        <manga_chapters>${e.anime.chapters || 0}</manga_chapters>
+        <my_read_chapters>${e.progress || 0}</my_read_chapters>
+        <my_score>${Math.round(e.score || 0)}</my_score>
+        <my_status>${statusMap[e.status] || 'Plan to Read'}</my_status>
+        <update_on_import>1</update_on_import>
+    </manga>`;
+                }
+                return `
     <anime>
-        <series_animedb_id>${e.anime.id}</series_animedb_id>
-        <series_title><![CDATA[${e.anime.title.english || e.anime.title.romaji}]]></series_title>
+        <series_animedb_id>${malOrId}</series_animedb_id>
+        <series_anilist_id>${e.anime.id}</series_anilist_id>
+        <series_title><![CDATA[${title}]]></series_title>
         <series_episodes>${e.anime.episodes || 0}</series_episodes>
         <my_watched_episodes>${e.progress || 0}</my_watched_episodes>
         <my_score>${Math.round(e.score || 0)}</my_score>
         <my_status>${statusMap[e.status] || 'Plan to Watch'}</my_status>
         <update_on_import>1</update_on_import>
-    </anime>`).join('');
+    </anime>`;
+            }).join('');
 
-            const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<myanimelist>\n    <myinfo><user_export_type>1</user_export_type></myinfo>${xmlItems}\n</myanimelist>`;
-            await downloadFile(xml, `dingvault-list-${new Date().toISOString().slice(0, 10)}.xml`, 'application/xml');
+            const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<myanimelist>\n    <myinfo><user_export_type>${isManga ? 2 : 1}</user_export_type></myinfo>${xmlItems}\n</myanimelist>`;
+            await downloadFile(xml, `dingvault-${isManga ? 'manga' : 'anime'}-${new Date().toISOString().slice(0, 10)}.xml`, 'application/xml');
         }
 
         function importListBackup(event) {
@@ -239,25 +262,30 @@
                 try {
                     if (raw.startsWith('<')) {
                         const doc = new DOMParser().parseFromString(raw, 'text/xml');
-                        const nodes = Array.from(doc.querySelectorAll('anime'));
-                        if (nodes.length === 0) throw new Error('No anime entries in XML');
+                        const nodes = Array.from(doc.querySelectorAll('anime, manga'));
+                        if (nodes.length === 0) throw new Error('No anime or manga entries in XML');
                         const statusMap = {
-                            'Watching': 'WATCHING', 'Current': 'WATCHING',
+                            'Watching': 'WATCHING', 'Reading': 'WATCHING', 'Current': 'WATCHING',
                             'Completed': 'COMPLETED',
-                            'Plan to Watch': 'PLANNING', 'Planning': 'PLANNING',
+                            'Plan to Watch': 'PLANNING', 'Plan to Read': 'PLANNING', 'Planning': 'PLANNING',
                             'On-Hold': 'PAUSED', 'Paused': 'PAUSED',
                             'Dropped': 'DROPPED'
                         };
+                        const byMal = {};
+                        Object.values(state.userList || {}).forEach(it => { if (it?.anime?.idMal) byMal[Number(it.anime.idMal)] = it.anime.id; });
                         let imported = 0;
                         nodes.forEach(node => {
-                            const id = Number(node.querySelector('series_animedb_id')?.textContent || 0);
-                            const title = node.querySelector('series_title')?.textContent?.trim() || 'Unknown';
+                            const isMangaNode = node.tagName.toLowerCase() === 'manga';
+                            const alId = Number(node.querySelector(isMangaNode ? 'manga_anilist_id' : 'series_anilist_id')?.textContent || 0);
+                            const malId = Number(node.querySelector(isMangaNode ? 'manga_mangadb_id' : 'series_animedb_id')?.textContent || 0);
+                            const id = alId || byMal[malId] || malId;
+                            const title = node.querySelector(isMangaNode ? 'manga_title' : 'series_title')?.textContent?.trim() || 'Unknown';
                             if (!id) return;
                             const rawStatus = node.querySelector('my_status')?.textContent?.trim() || 'Plan to Watch';
                             const mapped = statusMap[rawStatus] || 'PLANNING';
-                            const progress = Number(node.querySelector('my_watched_episodes')?.textContent || 0);
+                            const progress = Number(node.querySelector(isMangaNode ? 'my_read_chapters' : 'my_watched_episodes')?.textContent || 0);
                             const score = Number(node.querySelector('my_score')?.textContent || 0);
-                            const episodes = Number(node.querySelector('series_episodes')?.textContent || 0) || null;
+                            const totalUnits = Number(node.querySelector(isMangaNode ? 'manga_chapters' : 'series_episodes')?.textContent || 0) || null;
                             const existing = state.userList[id] || {};
                             state.userList[id] = {
                                 ...existing,
@@ -266,9 +294,11 @@
                                 score,
                                 anime: existing.anime || {
                                     id,
+                                    idMal: malId || null,
                                     title: { english: title, romaji: title },
-                                    episodes,
-                                    format: 'TV',
+                                    episodes: isMangaNode ? null : totalUnits,
+                                    chapters: isMangaNode ? totalUnits : null,
+                                    format: isMangaNode ? 'MANGA' : 'TV',
                                     genres: [],
                                     coverImage: { large: '', extraLarge: '' }
                                 },
