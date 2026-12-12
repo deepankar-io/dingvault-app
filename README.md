@@ -2,7 +2,7 @@
 
 > **Disclaimer:** DingVault is an unofficial, open-source third-party client powered by the public [AniList GraphQL API v2](https://gitbook.io). DingVault is not affiliated with, sponsored by, or endorsed by AniList, and does not host, stream, or distribute any media content.
 
-An Android **Anime, Manga, Manhwa & Manhua** list tracker and discovery companion designed for fast local list management and optional official AniList account sync.
+An Android **Anime, Manga, Manhwa & Manhua** list tracker and discovery companion designed for fast local list management and optional AniList account sync via official OAuth.
 
 ## Download & Install (Android)
 1. Go to [**Releases**](../../releases) and download `DingVault-v1.0.0.apk`.
@@ -19,3 +19,4 @@ An Android **Anime, Manga, Manhwa & Manhua** list tracker and discovery companio
 ## License & Attribution
 * Metadata and account sync powered by **AniList**.
 * Open-source software licensed under the [MIT License](LICENSE).
+
