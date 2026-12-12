@@ -26,7 +26,6 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-          cache: 'gradle'
 
       - name: Install Capacitor dependencies
         run: npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/app @capacitor/browser @capacitor/filesystem @capacitor/share @capacitor/local-notifications
@@ -87,4 +86,5 @@ jobs:
           name: DingVault-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 3
+
 
