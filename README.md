@@ -1,6 +1,7 @@
 ﻿# DingVault for AniList (`v1.0.0`)
 
 > **Test Build Notice:** This is an active community test run of **DingVault** (`v1.0.0`). Please export a `.json` backup before uninstalling or updating builds.
+#Do not use your primary anilist account during build test this apply until further notice. 
 >
 > **Disclaimer:** DingVault is an unofficial, open-source third-party client powered by the public [AniList GraphQL API v2](https://gitbook.io). DingVault is not affiliated with, sponsored by, or endorsed by AniList, and does not host, stream, or distribute any media content.
 
