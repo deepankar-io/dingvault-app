@@ -82,12 +82,13 @@ jobs:
           npx cap sync android
           python3 -c '
           import re
-          rbg = "android/build.gradle"
-          open(rbg, "w", encoding="utf-8").write(re.sub(r"com\.android\.tools\.build:gradle:\d+\.\d+\.\d+", "com.android.tools.build:gradle:8.9.1", open(rbg, encoding="utf-8").read()))
-          wp = "android/gradle/wrapper/gradle-wrapper.properties"
-          open(wp, "w", encoding="utf-8").write(re.sub(r"gradle-[0-9.]+-(all|bin)\.zip", "gradle-8.11.1-all.zip", open(wp, encoding="utf-8").read()))
-          vg = "android/variables.gradle"
-          open(vg, "w", encoding="utf-8").write(re.sub(r"compileSdkVersion\s*=\s*\d+", "compileSdkVersion = 36", open(vg, encoding="utf-8").read()))
+          for path, pat, rep in [
+              ("android/build.gradle", r"com\.android\.tools\.build:gradle:\d+\.\d+\.\d+", "com.android.tools.build:gradle:8.9.1"),
+              ("android/gradle/wrapper/gradle-wrapper.properties", r"gradle-[0-9.]+-(all|bin)\.zip", "gradle-8.11.1-all.zip"),
+              ("android/variables.gradle", r"compileSdkVersion\s*=\s*\d+", "compileSdkVersion = 36"),
+          ]:
+              txt = open(path, encoding="utf-8").read()
+              open(path, "w", encoding="utf-8").write(re.sub(pat, rep, txt))
           '
 
       - name: Build Debug APK
