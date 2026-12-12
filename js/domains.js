@@ -124,7 +124,7 @@
             if (badge && active) badge.textContent = active.name;
             const listEl = document.getElementById('profile-pills-list');
             if (listEl) {
-                listEl.innerHTML = reg.map(p => {
+                listEl.innerHTML = reg.filter(p => p.id === 'guest' || p.id === pid).map(p => {
                     const isAct = p.id === pid;
                     const isSavedUser = p.id.startsWith('user_');
                     const cls = isAct

@@ -271,15 +271,55 @@
             showSnackbar('Log out on anilist.co, close the tab, then tap Login with AniList', false, 'OAUTH');
         }
 
-        function startOAuthLogin() {
-            // Build OAuth URL with hardcoded Client ID
-            const oauthUrl = `https://anilist.co/api/v2/oauth/authorize?client_id=${encodeURIComponent(ANILIST_CLIENT_ID)}&response_type=token`;
+        function getAniListOAuthUrl() {
+            return `https://anilist.co/api/v2/oauth/authorize?client_id=${encodeURIComponent(ANILIST_CLIENT_ID)}&response_type=token`;
+        }
 
-            // On Capacitor/Android, use Chrome Custom Tab via Browser plugin for seamless redirect back to app
+        async function copyOAuthLoginLink() {
+            const url = getAniListOAuthUrl();
+            try {
+                if (navigator.clipboard?.writeText) {
+                    await navigator.clipboard.writeText(url);
+                } else {
+                    const ta = document.createElement('textarea');
+                    ta.value = url;
+                    ta.style.position = 'fixed';
+                    ta.style.opacity = '0';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    document.execCommand('copy');
+                    document.body.removeChild(ta);
+                }
+                showSnackbar('Login link copied — paste in an Incognito / Private tab to sign in fresh', false, 'COPIED');
+            } catch (e) {
+                showSnackbar('Could not copy link automatically', true);
+            }
+        }
+
+        async function startOAuthLogin() {
+            const oauthUrl = getAniListOAuthUrl();
+
+            // 1. Prefer native Ephemeral Auth Tab (isolated session, no shared Chrome cookies) when supported
+            const eph = window.Capacitor?.Plugins?.EphemeralAuth;
+            if (eph && typeof eph.isSupported === 'function' && typeof eph.open === 'function') {
+                try {
+                    const sup = await eph.isSupported();
+                    if (sup?.supported) {
+                        const res = await eph.open({ url: oauthUrl });
+                        if (res?.url && window.handleDingVaultAuthUrl) {
+                            window.handleDingVaultAuthUrl(res.url);
+                        }
+                        return;
+                    }
+                } catch (e) {
+                    console.warn('EphemeralAuth fallback:', e);
+                }
+            }
+
+            // 2. Standard Custom Tab / browser fallback
             if (window.Capacitor?.Plugins?.Browser) {
                 window.Capacitor.Plugins.Browser.open({ url: oauthUrl, presentationStyle: 'fullscreen' });
             } else {
-                // Fallback for web/desktop
                 window.open(oauthUrl, '_blank', 'noopener,noreferrer');
             }
 

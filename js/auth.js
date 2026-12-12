@@ -218,12 +218,30 @@
         }
 
         function logoutAniListAccount() {
-            if (typeof switchProfile === 'function') {
-                switchProfile('guest');
-                showSnackbar('Switched to Guest Mode (saved account kept for 1-tap switch)');
-                return true;
+            if (state.syncQueue && state.syncQueue.length > 0) {
+                if (!confirm(`⚠️ You have ${state.syncQueue.length} unsynced offline edit(s) waiting to sync to AniList.\n\nLogging out now will discard those pending edits. Log out anyway?`)) return false;
             }
-            return false;
+            const prevUid = state.auth?.viewer?.id;
+            if (prevUid) {
+                ['auth', 'animelist', 'animeseeds', 'mangalist', 'mangaseeds', 'syncqueue'].forEach(k => {
+                    localStorage.removeItem(`dingvault_p_user_${prevUid}_${k}`);
+                });
+                saveProfileRegistry(getProfileRegistry().filter(p => p.id !== `user_${prevUid}`));
+            }
+            state.auth = null;
+            state.syncQueue = [];
+            localStorage.removeItem(STORAGE_AUTH_KEY);
+            localStorage.setItem('dingvault_active_profile', 'guest');
+            loadDomainListsFromStorage(getMediaDomain());
+            saveLocalState();
+            updateAccountUI();
+            updateMyListBadges();
+            if (typeof renderTasteSeedsStrip === 'function') renderTasteSeedsStrip();
+            if (typeof renderProfileManagerUI === 'function') renderProfileManagerUI();
+            if (typeof refreshActiveTabUI === 'function') refreshActiveTabUI();
+            if (typeof scheduleCachedAiringNotifications === 'function') scheduleCachedAiringNotifications(false);
+            showSnackbar('Logged out — switched cleanly to Guest Mode');
+            return true;
         }
 
         function updateAccountUI() {

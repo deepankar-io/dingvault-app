@@ -67,6 +67,17 @@ jobs:
               m = m.replace("<application", "<uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\"/>\n    <application", 1)
               open(mp, "w", encoding="utf-8").write(m)
           '
+          shutil.copy("native-android/EphemeralAuthPlugin.java", "android/app/src/main/java/com/dingvault/app/EphemeralAuthPlugin.java")
+          ma = "android/app/src/main/java/com/dingvault/app/MainActivity.java"
+          mac = open(ma, encoding="utf-8").read()
+          if "EphemeralAuthPlugin" not in mac:
+              mac = mac.replace("super.onCreate(savedInstanceState);", "registerPlugin(EphemeralAuthPlugin.class);\n        super.onCreate(savedInstanceState);", 1)
+              open(ma, "w", encoding="utf-8").write(mac)
+          bg = "android/app/build.gradle"
+          bgc = open(bg, encoding="utf-8").read()
+          if "androidx.browser:browser" not in bgc:
+              bgc = bgc.replace("dependencies {", "dependencies {\n    implementation \x27androidx.browser:browser:1.9.0\x27", 1)
+              open(bg, "w", encoding="utf-8").write(bgc)
           npx cap sync android
 
       - name: Build Debug APK
