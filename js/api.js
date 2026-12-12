@@ -299,24 +299,6 @@
         async function startOAuthLogin() {
             const oauthUrl = getAniListOAuthUrl();
 
-            // 1. Prefer native Ephemeral Auth Tab (isolated session, no shared Chrome cookies) when supported
-            const eph = window.Capacitor?.Plugins?.EphemeralAuth;
-            if (eph && typeof eph.isSupported === 'function' && typeof eph.open === 'function') {
-                try {
-                    const sup = await eph.isSupported();
-                    if (sup?.supported) {
-                        const res = await eph.open({ url: oauthUrl });
-                        if (res?.url && window.handleDingVaultAuthUrl) {
-                            window.handleDingVaultAuthUrl(res.url);
-                        }
-                        return;
-                    }
-                } catch (e) {
-                    console.warn('EphemeralAuth fallback:', e);
-                }
-            }
-
-            // 2. Standard Custom Tab / browser fallback
             if (window.Capacitor?.Plugins?.Browser) {
                 window.Capacitor.Plugins.Browser.open({ url: oauthUrl, presentationStyle: 'fullscreen' });
             } else {
