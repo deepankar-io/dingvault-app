@@ -77,14 +77,18 @@ jobs:
           if "androidx.browser:browser" not in bgc:
               bgc = bgc.replace("dependencies {", "dependencies {\n    implementation \x27androidx.browser:browser:1.9.0\x27", 1)
               open(bg, "w", encoding="utf-8").write(bgc)
-          rbg = "android/build.gradle"
-          open(rbg, "w", encoding="utf-8").write(open(rbg, encoding="utf-8").read().replace("com.android.tools.build:gradle:8.2.1", "com.android.tools.build:gradle:8.9.1"))
-          wp = "android/gradle/wrapper/gradle-wrapper.properties"
-          open(wp, "w", encoding="utf-8").write(open(wp, encoding="utf-8").read().replace("gradle-8.2.1-all.zip", "gradle-8.11.1-all.zip"))
-          vg = "android/variables.gradle"
-          open(vg, "w", encoding="utf-8").write(open(vg, encoding="utf-8").read().replace("compileSdkVersion = 34", "compileSdkVersion = 36"))
+
           '
           npx cap sync android
+          python3 -c '
+          import re
+          rbg = "android/build.gradle"
+          open(rbg, "w", encoding="utf-8").write(re.sub(r"com\.android\.tools\.build:gradle:\d+\.\d+\.\d+", "com.android.tools.build:gradle:8.9.1", open(rbg, encoding="utf-8").read()))
+          wp = "android/gradle/wrapper/gradle-wrapper.properties"
+          open(wp, "w", encoding="utf-8").write(re.sub(r"gradle-[0-9.]+-(all|bin)\.zip", "gradle-8.11.1-all.zip", open(wp, encoding="utf-8").read()))
+          vg = "android/variables.gradle"
+          open(vg, "w", encoding="utf-8").write(re.sub(r"compileSdkVersion\s*=\s*\d+", "compileSdkVersion = 36", open(vg, encoding="utf-8").read()))
+          '
 
       - name: Build Debug APK
         run: |
